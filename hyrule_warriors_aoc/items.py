@@ -26,7 +26,7 @@ from .data import (
 )
 
 from .data_chests import CHEST_RUNES
-from .data_koroks import KOROK_RUNES
+from .data_koroks import KOROK_BALLOONS, KOROK_RUNES
 from .data_lab import LAB_ITEMS
 from .data_rewards import DIRECT_GROUPS, INDIVIDUAL_GROUPS, REWARD_BY_ITEM, REWARD_GROUPS
 from .options import MissionUnlocks, SheikahRunes
@@ -121,6 +121,8 @@ def classify(world: AgeOfCalamityWorld, name: str) -> ItemClassification:
         needed = {r for c in world.active_challenges for r in RUNE_CHALLENGES.get(c, ())}
         needed |= {r for m in world.mission_order for r in MISSION_RUNES.get(m, ())}
         needed |= {r for s, _, n in getattr(world, "checked_koroks", ()) for r in KOROK_RUNES.get((s, n), ())}
+        if any((s, n) in KOROK_BALLOONS for s, _, n in getattr(world, "checked_koroks", ())):
+            needed.add("Stasis")  # (a still balloon: Link's arrows or Stasis)
         needed |= {r for c in getattr(world, "checked_chests", ()) for r in CHEST_RUNES.get(tuple(c), ())}
         return ItemClassification.progression if rune in needed else ItemClassification.useful
     if name in RODS:

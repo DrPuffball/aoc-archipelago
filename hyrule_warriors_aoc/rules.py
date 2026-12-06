@@ -9,7 +9,7 @@ from .data import BOSS_CHALLENGES, FINAL_MISSION, ITEM_RUNES, MISSION_BY_NAME, M
 from .data_challenges import (CALAMITY, CHALLENGE_BY_NAME, CHAMPIONS, GAME_LEVEL, challenge_gate,
                               vanilla_prerequisites)
 from .data_chests import CHEST_RUNES, DLC_CHESTS, SHARED_CHESTS, chest_location
-from .data_koroks import KOROK_RUNES, korok_location
+from .data_koroks import BALLOON_LINK, KOROK_BALLOONS, KOROK_RUNES, korok_location
 from .data_quest_unlocks import GAME_QUEST_PREREQS
 from .data_rewards import ALL_GROUPS, FEATURE_CHALLENGES
 from .data_quests import CHAPTER_TWO_MISSIONS, QUEST_BY_NAME
@@ -170,7 +170,7 @@ def set_all_rules(world: AgeOfCalamityWorld) -> None:
         required += tuple(character_item(c) for c in world.mission_party.get(mission, ()))
         required += tuple(rune_needs(world, MISSION_RUNES.get(mission, ())))  # (an objective only that rune completes)
         if mission == CALAMITY:  # also all four Champions yours (a Champion you don't have would be trapped)
-            required += tuple(character_item(c) for c in CHAMPIONS)
+            required += tuple(character_item(c) for c in CHAMPIONS if c in world.characters)
         party = [character_item(c) for c in world.party_needs.get(mission, ())]  # any hero it lets you pick
         side_needed = world.slot_side_required.get(slot, 0)
         if required or side_needed or party:
@@ -290,7 +290,11 @@ def set_all_rules(world: AgeOfCalamityWorld) -> None:
     for source, kind, index in world.checked_koroks:
         gate = cleared_event(source) if kind == "mission" else challenge_event(source)  # also its unlock (item)
         needs = [gate] + rune_needs(world, KOROK_RUNES.get((source, index), ()))  # a rune never sits behind itself
-        set_rule(world.get_location(korok_location(source, index)), _rule(player, needs))
+        either = []
+        if (source, index) in KOROK_BALLOONS:  # a still balloon: Link's arrows, or Stasis to stop it
+            stasis = rune_needs(world, ["Stasis"])
+            either = [character_item(BALLOON_LINK)] + stasis if stasis else []  # (no Stasis needs: always open)
+        set_rule(world.get_location(korok_location(source, index)), _rule(player, needs, any_of=either))
     for mission, index in world.checked_chests:
         runes = rune_needs(world, CHEST_RUNES.get((mission, index), ()))
         if mission in DLC_CHESTS:  # an Expansion Pass story mission (a challenge to the world); a shared stage: either one
@@ -309,12 +313,14 @@ def set_all_rules(world: AgeOfCalamityWorld) -> None:
     set_progress_rules(world)
 
 
-def hero_level_gate(level: int) -> str:
-    """The event a hero (or weapon) level expects first: the first story mission (by its recommended level,
-    data_challenges.STORY_LEVEL) at or above that level; past the story's levels, the whole story."""
+def hero_level_gate(level: int) -> list[str]:
+    """Events of which any one lets a hero level count: the clear of any story mission recommended at that level or
+    above (data_challenges.STORY_LEVEL); past the story's levels, the whole story. Any of them, not the first one: with
+    a shuffled story a lower level was gated on a mission a higher level didn't need (user, 2026-12-05: Lv 22 out of
+    logic, Lv 24 in). A higher level's missions are a subset of a lower one's, so it never opens first."""
     from .data_challenges import STORY_LEVEL
-    mission = next((m for m, lv in STORY_LEVEL.items() if lv >= level), None)
-    return cleared_event(mission) if mission else STORY_EVENT
+    missions = [m for m, lv in STORY_LEVEL.items() if lv >= level]
+    return [cleared_event(m) for m in missions] or [STORY_EVENT]
 
 
 def story_progress_rule(world: AgeOfCalamityWorld, events: list[str], extra=()):
@@ -354,16 +360,18 @@ def set_progress_rules(world: AgeOfCalamityWorld) -> None:
     player = world.player
     for hero, level in world.checked_hero_levels:
         set_rule(world.get_location(progress.hero_level_location(hero, level)),
-                 story_progress_rule(world, [hero_level_gate(level)], [character_item(hero)]))
+                 story_progress_rule(world, hero_level_gate(level), [character_item(hero)]))
     fusion = ["Weapon Fusion"] if world.options.weapon_fusion else []  # (the Smithy opens with it; world: progression)
+    # Weapon levels: the hero, the Smithy (fusion raises any weapon's level) and the quests that raise the game's cap;
+    # no story gate (user, 2026-12-05: "the only logic gating here would be the smithy upgrades that allow for weapons
+    # to go higher").
     for hero, level in world.checked_weapon_levels:
         needs = [character_item(hero)] + fusion
         if level > 20:  # the game's weapon level cap is raised by these quests (their events include their items)
             needs.append(quest_event("A Monumental Undertaking"))
         if level > 25:
             needs.append(quest_event("The Legendary Blacksmith"))
-        set_rule(world.get_location(progress.weapon_level_location(hero, level)),
-                 story_progress_rule(world, [hero_level_gate(level)], needs))
+        set_rule(world.get_location(progress.weapon_level_location(hero, level)), _rule(player, needs))
     for material, tier in world.checked_gathered:
         _, _, (kind, source) = progress.MATERIALS[material]
         loc = world.get_location(progress.gathered_location(material, tier))

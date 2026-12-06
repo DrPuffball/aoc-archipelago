@@ -17,6 +17,7 @@ from __future__ import annotations
 import collections
 import random
 import re
+import math
 import struct
 import sys
 import time
@@ -27,6 +28,47 @@ from ..data_koroks import CHALLENGE_KOROK_BLOCK, KOROK_BLOCK, KOROK_FLAGS_LIVE, 
 from .ryujinx import MODULE_BASE, FastmemGuest, Guest, Process, emulator_processes
 
 MANAGER = MODULE_BASE + 0x2780A48
+# Mid-mission character lines [found 2026-11-28 on Eden, pointer scan from the loaded tables]: [DIALOGUE] + 0x340/0x348/
+# 0x350 -> the three battle-chatter tables' holders, [[DIALOGUE] + 0x58] + 0x110 -> the mission's own lines; a holder's
+# +0x30 is the table's first row (the 16-byte header sits before it). Table format: client/text_mod.py.
+DIALOGUE = MODULE_BASE + 0x2780A38
+# The mission's talk box [found 2026-11-28 on Eden]: [[FLOW] + 0x28] + 0x12C670 (FLOW = the battle flow object). The
+# script's show-line function (text 0x706160) fills it (type, args, speaker +0x14, portrait +0x18, flag +0x1C, a copy
+# of the text from +0x1D, row +0x240, table kind +0x244) and sets +0 to 1; the game shows it and sets +0 back to 0.
+# Writing our own text and +0 = 1 shows it in the game's own pop-up (seen in a mission, 2026-11-28).
+FLOW = MODULE_BASE + 0x2780A80
+TALK_BOX = (0x28, 0x12C670)
+TALK_TEXT, TALK_TEXT_MAX = 0x1D, 0x200
+# Who says a line [found 2026-12-05 on Eden: text 0x706160 fills the box, 0x718894 shows it; read live from the
+# game's own lines, with screenshots]: +0x4 u32 unit id (a row of the unit parameter table: the name and portrait; the
+# heroes are hero slot + 1, Purah 50, Robbie 51), +0xC u32 that unit's character number (its parameter row's u16 at
+# +8: the unit id for heroes, 30 / 31 for Purah / Robbie), +0x10 u32 voice id (the face and voice set; the game plays
+# "PV<voice>_<clip>" with +0x14), +0x14 u32 clip (1..63) and +0x18 u32 box style (1..5). A line's row gives voice,
+# style, clip as its speaker bytes 0..2 (text_mod.LINE); the unit and character come from the script. Writing all
+# five before +0 = 1 makes a notice look and sound like that character said it.
+TALK_SPEAKER = 0x4  # unit, then +0x8 (left alone), character, voice, clip, style
+# Speakers for item notices: name -> (unit id, character number, voice id). Units and characters are the game's; the
+# voice ids come from the line tables (each character's lines carry it; 15 Kohga = 18 and 50 Purah = 50 seen live).
+SPEAKERS = {
+    "Zelda": (2, 2, 2), "King Rhoam": (3, 3, 3), "Mipha": (4, 4, 4), "Daruk": (5, 5, 5), "Revali": (6, 6, 6),
+    "Urbosa": (7, 7, 7), "Impa": (8, 8, 8), "Sidon": (9, 9, 9), "Yunobo": (10, 10, 10), "Teba": (11, 11, 11),
+    "Riju": (12, 12, 12), "Hestu": (13, 13, 13), "Great Fairies": (14, 14, 14), "Master Kohga": (15, 15, 18),
+    "Monk Maz Koshia": (16, 16, 19), "Terrako": (17, 17, 40), "Purah": (50, 30, 50), "Robbie": (51, 31, 51),
+    "Sooga": (21, 21, 22),
+}
+# The hero you control (its character record's +0x4 = hero slot + 1) -> who speaks for it. Link never speaks in the
+# game, so Terrako does (it talks to him in the game's own lines); Purah & Robbie -> Purah. Calamity Ganon and the
+# Battle-Tested Guardian have no lines: the notice keeps the last speaker then.
+HERO_SPEAKERS = {1: "Terrako", 20: "Purah", **{u: name for name, (u, _, _) in SPEAKERS.items() if u <= 21}}
+DIALOGUE_CHATTER = (0x340, 0x348, 0x350)
+DIALOGUE_MISSION = (0x58, 0x110)
+DIALOGUE_ROWS = (256, 3204, 1958, 1602)
+DIALOGUE_MISSION_ROWS = 256  # (the mission's own line table)
+# [[DIALOGUE] + 0x10] is the list of the game's text tables in the current language (each entry a holder, +0x30 the
+# first row): 0x5B mission and challenge names and descriptions (400 rows by record), 0x5F quest names, descriptions and
+# completion texts (1000 rows) [found 2026-11-28; the world map reads its descriptions from these].
+TEXT_TABLES = 0x10
+MISSION_TEXT, QUEST_TEXT = 0x5B, 0x5F  # row counts of the mission tables and the three chatter tables
 PARAMS = (MODULE_BASE + 0x2780A38, 0x698, 0x60)  # [[global]+0x698]+0x60 = mission parameter table (400 rows)
 UNLOCKS = (MODULE_BASE + 0x2780A38, 0x308, 0x60)  # mission unlock table (which cleared missions open a mission)
 # Quest unlock table (LinkData2 0086e814) in the same param holder: 1000 rows of 36 bytes after a 16-byte header,
@@ -44,6 +86,16 @@ QUEST_UNLOCK_ROWS, QUEST_UNLOCK_SIZE = 1000, 36
 # maximum at +0x2C (400 per heart). B + 0x5C/+0x58 = shared rune cooldown remaining/max, B + 0x60 = rune in use.
 BATTLE = MODULE_BASE + 0x2B63708
 BATTLE_PLAYER, BATTLE_CHARACTER, CHAR_HP, CHAR_HP_MAX = 0x30, 0x8, 0x28, 0x2C
+# The Tracker tab's party markers [read live on Eden 2026-12-05, All Hyrule, United with 4 heroes and Road to the Ancient
+# Lab]: [BATTLE] + 0x2620 is a table of 0x160-byte unit records whose first entries are the party slots in order
+# (slot 1 first; the paused Allies map's arrows sat exactly there). Each: +0x0 (x, y, z) now, +0x10 the last frame's,
+# +0x20 facing angle in radians = atan2(dx, dz) (0 = down the map, +pi/2 = right), +0x30 u32 = the slot again. They
+# update live for the AI heroes too. The party's character objects (0x6D0 apart, the controlled one at [B]+0x8) say
+# which slots hold a hero (+0x4 = hero slot + 1: Link 1, Zelda 2, King Rhoam 3, Terrako 17; 0 = empty) and +0x0 of
+# the controlled one is its slot. The game colours each slot's arrow (yellow, light blue, green, lilac).
+# (An earlier marker read +0x2620 alone, which is slot 1, not the hero you control.)
+PARTY_TABLE, PARTY_STRIDE, PARTY_ANGLE, PARTY_SLOT, PARTY_SIZE = 0x2620, 0x160, 0x20, 0x30, 4
+CHAR_STRIDE, CHAR_HERO = 0x6D0, 0x4
 # That HP is a display copy the game refreshes. The real HP sits in the unit table the damage code reads (text 0x100c4):
 # [[module + 0x2780A80] + 0x8] + 0x176E70 + unit * 0x6C, HP float at +0x44, max at +0x4C (+0x48 is another HP value
 # that can differ, maybe the damage trail); the character's own
@@ -73,6 +125,7 @@ UNIT_RECORDS, UNIT_SIZE, UNIT_HP = 0x176E70, 0x6C, 0x44
 FLOW_STATE, FLOW_REQUEST = 0xB0, 0xB8
 OPTIONS, DIFFICULTY_SETTING, OPTIONS_COPY = 0x5B0, 0x123, 0xE0  # game options block: difficulty (1 Easy .. 4 Very Hard)
 FLOW_PLAYING = 0
+FLOW_PAUSE = 0x60
 FLOW_OVER = (4, 12)
 FLOW_CLOCK = 0x128  # counts up during an attempt (60 per real second at full game speed); starts over on a restart [seen on Eden]
 # Frame-rate block (main module, the address the common 60 FPS cheat writes): u32 fps, u32 swap interval, u32 fps,
@@ -160,12 +213,17 @@ class HookError(RuntimeError):
     pass
 
 
+PartyHero = tuple[int, float, float, float, float]  # (party slot, x, y, z, heading = atan2(dz, dx))
+
+
 class LiveGame:
     def __init__(self, guest: Guest) -> None:
         self.g = guest
         self._rods_held: dict[int, int] = {}  # rod slot -> uses to give back when its item arrives mid-mission
         self._rod_pouch = 0
         self.material_writes = 0  # materials the client wrote (progress checks count only what the player gathers)
+        self._notice_saved: tuple[int, int, int, bytes] | None = None  # (show_map_notice: rows to put back)
+        self._speaker_lines: dict[int, list[tuple[int, int]]] | None = None  # voice id -> its lines' (clip, style)
 
     # --- attaching ------------------------------------------------------------------------
 
@@ -781,6 +839,39 @@ class LiveGame:
         raw = self.g.read(scene + MAP_SCENE_TAB, 4) if scene else None
         return struct.unpack("<i", raw)[0] if raw and len(raw) == 4 else None
 
+    def party(self) -> tuple[int, list[PartyHero]] | None:
+        """(the slot you control, [(slot, x, y, z, heading) of every hero of the party]) in a mission, else None."""
+        char = self._battle_character()
+        raw = self.g.read(BATTLE, 8)
+        holder = struct.unpack("<Q", raw)[0] if raw else 0
+        if not char or not 0x10_0000_0000 <= holder < 0x24_0000_0000:
+            return None
+        raw = self.g.read(char, 4)
+        me = struct.unpack("<I", raw)[0] if raw and len(raw) == 4 else PARTY_SIZE
+        if me >= PARTY_SIZE:
+            return None
+        first = char - me * CHAR_STRIDE
+        heroes: list[PartyHero] = []
+        for slot in range(PARTY_SIZE):
+            raw = self.g.read(first + slot * CHAR_STRIDE, 8)
+            if not raw or struct.unpack("<I", raw[:4])[0] != slot or not 0 < struct.unpack("<I", raw[CHAR_HERO:])[0] < 64:
+                continue  # (no hero in this slot)
+            rec = self.g.read(holder + PARTY_TABLE + slot * PARTY_STRIDE, PARTY_SLOT + 4)
+            if not rec or struct.unpack_from("<I", rec, PARTY_SLOT)[0] != slot:
+                continue
+            x, y, z = struct.unpack_from("<3f", rec, 0)
+            angle = struct.unpack_from("<f", rec, PARTY_ANGLE)[0]
+            if not all(math.isfinite(v) and abs(v) < 1e6 for v in (x, y, z, angle)) or (x, z) == (0.0, 0.0):
+                continue
+            heroes.append((slot, x, y, z, math.pi / 2 - angle))
+        return me, heroes
+
+    def player_position(self) -> tuple[float, float, float] | None:
+        """(x, y, z) of the hero you control in a mission, or None (world map, menus)."""
+        party = self.party()
+        mine = [h for h in party[1] if h[0] == party[0]] if party else []
+        return mine[0][1:4] if mine else None
+
     def in_mission(self) -> bool:
         """A mission (battle) is loaded: its controlled character exists. False on the world map and in menus."""
         return self._battle_character() is not None
@@ -817,6 +908,27 @@ class LiveGame:
         if not flow or flow[1] != FLOW_PLAYING:
             return None
         return struct.unpack("<I", self.g.read(flow[0] + FLOW_CLOCK, 4))[0]
+
+    def paused(self) -> bool:
+        """The pause menu is open in a mission (flow state low byte 0x60). Not true in rendered cutscenes: they read
+        0x0C with no clock either (state 0x40C, user's run 2026-12-03)."""
+        flow = self._flow()
+        return bool(flow) and flow[1] == FLOW_PAUSE
+
+    # Enemy randomizer (game mod hooks at text 0x6DBA58 / 0x75F8CC, make_rune_patch.py ENEMY_HOOKS): the 960-byte table
+    # the hooks read while a mission loads sits in the read-only page padding after .rodata (client/enemies.py).
+    ENEMY_HOOK, ENEMY_HOOK_VANILLA, ENEMY_TABLE = 0x6DBA58, bytes.fromhex("e00316aa"), 0x263D240
+
+    def enemy_hook_active(self) -> bool:
+        """The game mod with the enemy randomizer hooks is in the running game."""
+        code = self.g.read(MODULE_BASE + self.ENEMY_HOOK, 4)
+        return bool(code) and code != self.ENEMY_HOOK_VANILLA and code[3] >> 2 == 0b000101
+
+    def enemy_table(self, size: int) -> bytes | None:
+        return self.g.read(MODULE_BASE + self.ENEMY_TABLE, size)
+
+    def write_enemy_table(self, data: bytes) -> bool:
+        return self.g.write_readonly(MODULE_BASE + self.ENEMY_TABLE, data)
 
     def rune_mod_active(self) -> bool | None:
         """The rune mod (client/rune_mod.py) is in the running game: True / False, None when the code can't be read."""
@@ -917,9 +1029,9 @@ class LiveGame:
         from ..data_rewards import BLOCK_SAVED_COPY, FLAGS, PROFILE
         # The lab shows on the map only with this flag, set by Road to the Ancient Lab's clear [confirmed live 2026-11-04].
         flags = self._ptr(FLAGS)
-        if self.g.read(flags + LAB_VISIBLE_FLAG, 1) != b"":
+        if self.g.read(flags + LAB_VISIBLE_FLAG, 1) != b"\x01":
             for copy in (0, BLOCK_SAVED_COPY[FLAGS]):
-                self._write(flags + copy + LAB_VISIBLE_FLAG, b"")
+                self._write(flags + copy + LAB_VISIBLE_FLAG, b"\x01")
         states_at = self._ptr(LAB_STATES[0]) + LAB_STATES[1]
         mirror_at = self._ptr(LAB_MIRROR[0]) + LAB_MIRROR[1]
         states = self.g.read(states_at, LAB_NODE_COUNT)
@@ -1243,6 +1355,199 @@ class LiveGame:
         pouch = ptr(player + ROD_POUCH) if player else None
         return pouch + ROD_USES if pouch else None
 
+    def dialogue_tables(self) -> dict[int, bytes]:
+        """The character-line tables the game has loaded now: table address -> its bytes (header, rows, strings).
+        Empty outside a mission or if the layout isn't recognised."""
+        def ptr(va):
+            v = self.g.u64(va)
+            return v if v and 0x1000 < v < 1 << 40 else None
+
+        root = ptr(DIALOGUE)
+        if root is None:
+            return {}
+        holders = [ptr(root + off) for off in DIALOGUE_CHATTER]
+        mission = ptr(root + DIALOGUE_MISSION[0])
+        if mission:
+            # The mission's own lines (256 rows): the holder sits at +0x110 in some missions and +0x68 in others
+            # [Eden, 2026-11-29: a challenge had it at +0x68, nothing at +0x110], so look at the object's fields.
+            raw = self.g.read(mission, 0x200) or b""
+            for off in [DIALOGUE_MISSION[1]] + list(range(0, len(raw) - 7, 8)):
+                cand = ptr(mission + off)
+                first = ptr(cand + 0x30) if cand else None
+                head = self.g.read(first - 16, 16) if first else None
+                if head and struct.unpack_from("<I", head)[0] == DIALOGUE_MISSION_ROWS:
+                    holders.append(cand)
+                    break
+        out = {}
+        for holder in holders:
+            first = ptr(holder + 0x30) if holder else None
+            head = self.g.read(first - 16, 16) if first else None
+            if not head:
+                continue
+            n, size, a, b = struct.unpack("<4I", head)
+            if n not in DIALOGUE_ROWS or a or b or not 0 < size < 0x40000:
+                continue
+            body = self.g.read(first - 16, 16 + 12 * n + size)
+            if body:
+                out[first - 16] = body
+        return out
+
+    def talk_box(self) -> int | None:
+        flow = self.g.u64(FLOW)
+        if not flow or not 0x1000 < flow < 1 << 40:
+            return None
+        holder = self.g.u64(flow + TALK_BOX[0])
+        return holder + TALK_BOX[1] if holder and 0x1000 < holder < 1 << 40 else None
+
+    def show_line(self, text: str, speaker: str | None = None, rng: random.Random | None = None) -> bool:
+        """Show text in the game's own character pop-up (the box the mission script uses). speaker: a SPEAKERS name
+        who says it (portrait, name and voice), or None for whoever spoke last. False when the box is busy or not
+        there (outside a mission)."""
+        box = self.talk_box()
+        state = self.g.read(box, 4) if box else None
+        if not state or struct.unpack("<I", state)[0] != 0:
+            return False
+        who = self.speaker_fields(speaker, rng) if speaker else None
+        if who:
+            unit, number, voice, clip, style = who
+            self._write(box + TALK_SPEAKER, struct.pack("<I", unit))
+            self._write(box + TALK_SPEAKER + 8, struct.pack("<4I", number, voice, clip, style))
+        data = text.encode("utf8")[:TALK_TEXT_MAX - 1]
+        self._write(box + TALK_TEXT, data + bytes(1))
+        self._write(box, struct.pack("<I", 1))
+        return True
+
+    def speaker_fields(self, speaker: str, rng: random.Random | None = None) -> tuple[int, int, int, int, int] | None:
+        """(unit, character, voice, clip, style) for the talk box: the clip and style of one of that character's own
+        lines in the loaded tables (a different one each time), else None (no line of theirs is loaded)."""
+        if speaker not in SPEAKERS:
+            return None
+        unit, number, voice = SPEAKERS[speaker]
+        if self._speaker_lines is None:
+            from .text_mod import read_lines, real_line
+            lines: dict[int, set[tuple[int, int]]] = {}
+            for body in self.dialogue_tables().values():
+                try:
+                    rows = read_lines(body)
+                except ValueError:
+                    continue
+                for text, _, who in rows:
+                    clip, style = (who >> 16) & 0xFF, (who >> 8) & 0xFF
+                    if real_line(text) and 1 <= clip <= 63 and 1 <= style <= 5:
+                        lines.setdefault(who & 0xFF, set()).add((clip, style))
+            if not lines:
+                return None
+            self._speaker_lines = {k: sorted(v) for k, v in lines.items()}
+        options = self._speaker_lines.get(voice)
+        if not options:
+            return None
+        clip, style = (rng or random).choice(options)
+        return unit, number, voice, clip, style
+
+    def controlled_hero(self) -> int | None:
+        """The hero you control in a mission: hero slot + 1 (Link 1, Zelda 2, ..., data_save.HERO_SLOTS), else None."""
+        char = self._battle_character()
+        raw = self.g.read(char + CHAR_HERO, 4) if char else None
+        hero = struct.unpack("<I", raw)[0] if raw and len(raw) == 4 else 0
+        return hero if 0 < hero < 64 else None
+
+    # World-map notices [confirmed on Eden, 2026-11-29]: the map scene's rebuild shows its message window ("Memories of
+    # hidden battles have been discovered...", system message row 143 of text table 0x78) when the byte
+    # [[scene+0x58]+0x68]+0xAAEF is set (0xbdd340; the game clears it). The window copies the text when it opens and
+    # waits for A. Row 143 is pointed at row 118's string (an Expansion Pass blurb only the eShop screen shows, 229
+    # bytes) and our text is written there; both are put back right after (restore_map_notice).
+    SYSTEM_TEXT, NOTICE_ROW, NOTICE_ROOM_ROW, NOTICE_FLAG = 0x78, 143, 118, 0xAAEF
+
+    def _notice_rows(self) -> tuple[int, int, int, int] | None:
+        """(row 143 entry, its offset, row 118 entry, its offset) in the system message table, or None."""
+        root = self.g.u64(DIALOGUE)
+        vec = self.g.u64(root + TEXT_TABLES) if root and 0x1000 < root < 1 << 40 else None
+        holder = self.g.u64(vec + 8 * self.SYSTEM_TEXT) if vec else None
+        rows = self.g.u64(holder + 0x30) if holder else None
+        count = self.g.read(holder + 0x38, 4) if holder else None
+        if not rows or not count or struct.unpack("<I", count)[0] <= self.NOTICE_ROW:
+            return None
+        e1, e2 = rows + 4 * self.NOTICE_ROW, rows + 4 * self.NOTICE_ROOM_ROW
+        o1, o2 = (struct.unpack("<I", self.g.read(e, 4) or bytes(4))[0] for e in (e1, e2))
+        return e1, o1, e2, o2
+
+    def map_notice_ready(self) -> bool:
+        """The world map is idle on its Map tab with no notice pending: a notice can be shown."""
+        scene = self._map_scene()
+        if scene is None or self.map_tab(scene) != MAP_TAB_MAP:
+            return False
+        raw = self.g.read(scene + MAP_SCENE_STATE, 8)
+        flag = self._notice_flag(scene)
+        return bool(raw and struct.unpack("<ii", raw) == (MAP_IDLE, MAP_IDLE) and flag is not None
+                    and self.g.read(flag, 1) == b"\0")
+
+    def _notice_flag(self, scene: int) -> int | None:
+        mp = self.g.u64(scene + 0x58)
+        sub = self.g.u64(mp + 0x68) if mp else None
+        return sub + self.NOTICE_FLAG if sub else None
+
+    def show_map_notice(self, text: bytes) -> bool:
+        """Show text (UTF-8, lines joined by "\n[cdb]") in the world map's own message window. False if the map isn't
+        idle on its Map tab or the table isn't there. Call restore_map_notice() a moment later."""
+        rows = self._notice_rows()
+        scene = self._map_scene()
+        if not rows or scene is None or not self.map_notice_ready():
+            return False
+        e1, o1, e2, o2 = rows
+        room = e2 + o2
+        if self._notice_saved is None:
+            original = self.g.read(room, 0x200) or b""
+            self._notice_saved = (e1, o1, room, original[:original.index(b"\0") + 1] if b"\0" in original else b"")
+        capacity = len(self._notice_saved[3]) - 1
+        if capacity < 40 or room <= e1:
+            return False
+        self._write(room, text[:capacity].decode("utf8", "ignore").encode("utf8") + b"\0")
+        self._write(e1, struct.pack("<I", room - e1))
+        self._write(self._notice_flag(scene), b"\x01")
+        if not self.refresh_map():
+            self._write(self._notice_flag(scene), b"\0")
+            self.restore_map_notice()
+            return False
+        return True
+
+    def restore_map_notice(self) -> None:
+        """Put rows 143 and 118 back as the game had them."""
+        if self._notice_saved:
+            e1, o1, room, original = self._notice_saved
+            self._write(e1, struct.pack("<I", o1))
+            if original:
+                self._write(room, original)
+            self._notice_saved = None
+
+    def text_table(self, index: int) -> tuple[int, bytes] | None:
+        """(address, bytes) of one of the game's text tables (TEXT_TABLES list), or None."""
+        root = self.g.u64(DIALOGUE)
+        if not root or not 0x1000 < root < 1 << 40:
+            return None
+        vec, count = self.g.u64(root + TEXT_TABLES), self.g.u64(root + TEXT_TABLES + 8)
+        if not vec or not 0 <= index < min(count, 2000):
+            return None
+        holder = self.g.u64(vec + 8 * index)
+        first = self.g.u64(holder + 0x30) if holder else 0
+        head = self.g.read(first - 16, 16) if first else None
+        if not head:
+            return None
+        n, size, a, b = struct.unpack("<4I", head)
+        if a or b or not 0 < n <= 4000 or not 0 < size < 0x100000:
+            return None
+        columns = 3 if index == QUEST_TEXT else 2
+        body = self.g.read(first - 16, 16 + 4 * n * columns + size)
+        return (first - 16, body) if body else None
+
+    def write_at(self, va: int, data: bytes) -> None:
+        if not self.g.write(va, data):
+            raise HookError("write failed")
+
+    def write_dialogue(self, tables: dict[int, bytes]) -> None:
+        for va, body in tables.items():
+            if not self.g.write(va, body):
+                raise HookError("write failed")
+
     def hold_rods(self, locked: list[bool]) -> list[str]:
         """Item palette lock (rod_items, apple_items): every locked item (data.PALETTE_ITEMS) is held at 0 (one picked
         up in the mission is taken away again); one whose item arrived mid-mission gets back what it was held from.
@@ -1326,6 +1631,20 @@ class LiveGame:
         """The game mod's DeathLink hook (0.9.91, rune_mod.DEATHLINK_*) is in the running game."""
         from .rune_mod import DEATHLINK_HOOK, DEATHLINK_HOOK_CODE
         return self.g.read(MODULE_BASE + DEATHLINK_HOOK, 4) == DEATHLINK_HOOK_CODE
+
+    def xp_hook_active(self) -> bool:
+        """The game mod's XP multiplier hook (0.9.95, rune_mod.XP_*) is in the running game."""
+        from .rune_mod import XP_HOOK, XP_HOOK_CODE
+        return self.g.read(MODULE_BASE + XP_HOOK, 4) == XP_HOOK_CODE
+
+    def set_xp_multiplier(self, factor: float) -> bool:
+        """Write the hero XP multiplier the mod's hook applies. Returns True if it changed."""
+        from .rune_mod import XP_MULTIPLIER
+        want = struct.pack("<f", factor)
+        if self.g.read(MODULE_BASE + XP_MULTIPLIER, 4) == want:
+            return False
+        self._write(MODULE_BASE + XP_MULTIPLIER, want)
+        return True
 
     def kill_player(self) -> bool:
         """DeathLink: real HP (and the display copy) to 0, then (game mod 0.9.91+) the game's own "unit defeated" for the

@@ -64,7 +64,7 @@ this apworld installed too. The defaults are the tested setup; the options most 
   with 2); story_order = in order.
 - first_mission: which missions you can start on (default any story mission; random_early = chapters 1-2).
 - goal_story_missions / goal_challenges / goal_quests / goal_all_heroes: what the goal needs (default 20 of the 28
-  story missions and 25 challenges). With final_mission_goal (on), The Future of Hyrule opens once you have them and clearing it wins.
+  story missions and 50 challenges). With final_mission_goal (on), The Future of Hyrule opens once you have them and clearing it wins.
 - game_mode: standard, story_only (every check on story missions, each clear opens the next) or challenges_only
   (every check on challenges, no story or map quests).
 - difficulty_checks / difficulty_lock: extra checks for harder clears, or clears below a difficulty don't count.
@@ -113,9 +113,11 @@ save back. It never replaces a save while the game runs, nor a save with progres
 (/starter_save does that on purpose, keeping a copy).
 
 The client window's Options tab has a button or switch for every command, grouped by what it's for (frame rate,
-display, your progress, saves, troubleshooting); hover one to see what it does. Typed commands work too: /todo (goal
+display, your progress, saves, troubleshooting); hover one to see what it does. The Tracker tab shows mission cards with progress bars (found / in logic /
+out of logic), an item grid of what you have, and each mission's Korok seeds and treasure chests drawn where they are. Typed commands work too: /todo (goal
 progress, what to play), /inventory, /gathered, /check_hook, /deliver, /saves, /sync_saves, /emulator_folder,
-/starter_save, /goal_banner, /deathlink (on/off any time), /research, /fps (frame-rate mode), /accept_save. Full details: SETUP_GUIDE.md.
+/starter_save, /goal_banner, /deathlink (on/off any time), /popups, /notice_speaker, /map_rewards, /dialogue,
+/research, /fps (frame-rate mode), /accept_save. Full details: SETUP_GUIDE.md.
 
 Save safety: if the first read after connecting shows many clears the server has never seen, or would finish your
 goal at once (another seed's save in the slot), the client holds them back. Type /accept_save only if the save really
@@ -129,7 +131,8 @@ HOW THE RANDOMIZER WORKS
   optional). When there are more items than
   checks, extra "bonus" checks are spread evenly over the missions you can play before the goal.
 - Items: heroes, per-hero upgrades (hearts, combo moves, special gauge, abilities), quest rewards, mission unlock
-  items, the four Sheikah Slate runes (with sheikah_runes: shuffled), the three rods (rod_items), and filler (hero XP gifts, weapon bundles, rupees, material bundles,
+  items, the four Sheikah Slate runes (with sheikah_runes: shuffled), the three rods (rod_items), XP Boosts (each raises the XP multiplier for heroes and weapons, from 1x:
+  xp_boosts, xp_boost_percent; needs the game mod the client installs), and filler (hero XP gifts, weapon bundles, rupees, material bundles,
   meals). Most quest-reward items give their reward directly (recipes, Sheikah Sensor, rune and stat upgrades,
   discounts, Smithy upgrades, lessons, dyes, research, Expansion Pass abilities and royal gifts). Buying the quest only
   sends its check. Maz Koshia's trials are the exception: each trial is the next fight, so its item opens the quest.
@@ -138,9 +141,27 @@ HOW THE RANDOMIZER WORKS
   need The Future of Hyrule, so with final_mission_goal they hold no checks. Most rewards are items.
 - Side content opens at random by default: a few challenges and quests are open from the start and every completion
   opens 2-4 more (post-story ones included). Either kind can be set to the game's own order instead.
+- Pop-ups: item notices also show in the game itself: the character pop-up in missions, the map's message window
+  on the world map (several in one window; A closes it). /popups to switch off. /notice_speaker picks who says them
+  in missions: whoever spoke last (default), a random character, or the hero you control.
+- Quest, challenge and story mission descriptions in the game list what their checks really hold (/map_rewards).
+- Battle Info (X) on the world map works for every mission, cleared or not (game mod).
+- shuffle_dialogue (off by default) mixes up the character lines that pop up during missions, just for fun.
+- enemy_randomizer (shuffled by default; also vanilla or randomized): shuffled (each enemy type becomes another of its tier, everywhere) or
+  randomized (every enemy gets its own random type). Tiers: regular, elite (Moblins, Hinoxes, Lynels...), boss (the
+  Blights, Astor, story characters); escorts change with their leader. ally_randomizer does the same for your allies.
+  mix_enemy_tiers (off by default) lets elites and bosses (all lock-on enemies) change into each other; regular
+  enemies (the army you can't lock onto) still only change among themselves.
+  Both are fixed for the seed and cover story missions, challenges and Expansion Pass missions. The Expansion Pass's
+  own enemy types are only used with include_dlc and when your game has the DLC. keep_final_boss (on by default)
+  keeps Calamity Ganon as the final boss, keep_lab_guardian (on by default) keeps the Guardian in Road to the Ancient
+  Lab. With enemies shuffled or randomized, enemy defeat checks and monster-part material checks are left out.
+- max_heroes (4-21, all by default): Link plus random heroes up to the number; the rest leave the seed.
+  goal_all_heroes counts only the seed's heroes; goal_hope_of_all_hyrule keeps every hero (the cap is ignored).
 - Rune requirements: Remote Bombs are needed to finish Revali, the Rito Warrior; Urbosa, the Gerudo Chief; and When
   Courage Fails: logic makes sure the bombs are reachable before it expects these clears. Some challenges, Royal Ancient Lab nodes, Korok seeds (14 of 134)
-  and treasure chests (14 of 181) need a rune or rod too. Logic and Universal Tracker know exactly which: the list comes
+  and treasure chests (14 of 181) need a rune or rod too; the six still-balloon Korok seeds need Link (his arrows)
+  or Stasis. Logic and Universal Tracker know exactly which: the list comes
   from the game's own data (REVERSE_ENGINEERING.md). /todo marks a story mission you can't finish yet.
 - Story safety: Calamity Strikes needs Mipha, Daruk, Revali and Urbosa (the game traps any Champion you don't have
   after it). Other story missions, including Water and Fire and Air and Lightning, follow the seed's order.

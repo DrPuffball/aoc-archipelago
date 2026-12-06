@@ -61,7 +61,7 @@ class TestWeaponLevelsStoryOnly(AoCTestBase):
 
 class TestGathering(AoCTestBase):
     options = {"material_checks": True, "enemy_defeat_checks": True, "gathering_check_tiers": 3,
-               "material_scale": 50, "enemy_defeat_scale": 200, "include_dlc": False}
+               "material_scale": 50, "enemy_defeat_scale": 200, "include_dlc": False, "enemy_randomizer": "vanilla"}
 
     def test_counts_and_logic(self) -> None:
         data = self.world.fill_slot_data()
@@ -77,7 +77,8 @@ class TestGathering(AoCTestBase):
 
 
 class TestGatheringStoryOnly(AoCTestBase):
-    options = {"game_mode": "story_only", "material_checks": True, "enemy_defeat_checks": True, "include_dlc": False}
+    options = {"game_mode": "story_only", "material_checks": True, "enemy_defeat_checks": True, "include_dlc": False,
+               "enemy_randomizer": "vanilla"}
 
     def test_challenge_enemies_left_out(self) -> None:
         names = self.location_names()
@@ -90,7 +91,7 @@ class TestGatheringStoryOnly(AoCTestBase):
 class ClientProgressTests(AoCTestBase):
     options = {"hero_level_checks": True, "hero_level_check_interval": 10, "weapon_level_checks": True,
                "weapon_level_check_interval": 5, "material_checks": True, "enemy_defeat_checks": True,
-               "gathering_check_tiers": 2, "include_dlc": False}
+               "gathering_check_tiers": 2, "include_dlc": False, "enemy_randomizer": "vanilla"}
 
     def test_tally_counts_gains_not_spending_or_deliveries(self) -> None:
         from ..client.progress import GatherTally

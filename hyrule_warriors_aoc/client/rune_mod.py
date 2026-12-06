@@ -35,6 +35,9 @@ CHECK_OFFSET, CHECK_PATCHED, CHECK_VANILLA = 0xF83D8, bytes.fromhex("e00d8052"),
 # (word - 1) when the word at main+0x26A2298 is set, then clears it. (0.9.92: was in the page padding after the text
 # segment, 0x1B55940, which Ryujinx doesn't load: "b 0x1B55940" = 08ca4b14 is an older mod that crashes Ryujinx.)
 DEATHLINK_HOOK, DEATHLINK_HOOK_CODE, DEATHLINK_REQUEST = 0x863120, bytes.fromhex("cd734b14"), 0x26A2298
+# XP multiplier (0.9.95): the return of text 0xa568e0 (every hero XP gain the game earns: enemy defeats and the mission
+# results' four-hero loop) branches to a cave that multiplies the XP by the float at main+0x26A229C (1.0 in the patch).
+XP_HOOK, XP_HOOK_CODE, XP_MULTIPLIER = 0xA56A74, bytes.fromhex("58d14314"), 0x26A229C
 # Story flag table offsets (from save 0x14, as live_hook.RUNE_FLAGS) of the flags the patched game reads.
 MOD_RUNE_FLAGS = {"Remote Bombs": 0x73 - 0x14, "Cryonis": 0x74 - 0x14, "Magnesis": 0x75 - 0x14, "Stasis": 0x76 - 0x14,
                   "Sheikah Slate": 0x82 - 0x14}

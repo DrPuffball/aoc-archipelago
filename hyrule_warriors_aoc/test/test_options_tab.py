@@ -94,12 +94,13 @@ class OptionsTabTests(unittest.TestCase):
     def test_fps_choice_and_typed_command_stay_in_sync(self) -> None:
         from ..client.options_tab import FPS_CHOICES, choice_command, option_state
         ctx, proc, out, _ = self.make()
-        self.assertEqual(option_state(ctx)["fps"], "seed")
+        self.assertEqual(option_state(ctx)["fps"], "off")  # (no YAML button: the YAML's value shows; old 30 = off)
+        self.assertNotIn("seed", [v for v, _ in FPS_CHOICES])
         for value, _ in FPS_CHOICES:  # the tab's buttons
             proc(choice_command("fps", value))
             state = option_state(ctx)
             self.assertEqual(state["fps"], value)
-            self.assertEqual(state["fps_active"], "off" if value == "seed" else value)  # seed: an older YAML's 30 = off
+            self.assertEqual(state["fps_active"], value)
         proc("/fps 120")  # typed
         self.assertEqual(option_state(ctx)["fps"], "120")
         self.assertIn("Frame rate: up to 120 FPS", out[-1])
@@ -107,12 +108,12 @@ class OptionsTabTests(unittest.TestCase):
     def test_goal_banner_and_research(self) -> None:
         from ..client.options_tab import option_state
         ctx, proc, _, banners = self.make()
-        self.assertEqual((option_state(ctx)["banner"], option_state(ctx)["banner_active"]), ("seed", True))
+        self.assertEqual((option_state(ctx)["banner"], option_state(ctx)["banner_active"]), ("on", True))
         proc("/goal_banner off")
         self.assertEqual((option_state(ctx)["banner"], option_state(ctx)["banner_active"]), ("off", False))
         self.assertEqual(banners, [None])
         proc("/goal_banner seed")
-        self.assertEqual(option_state(ctx)["banner"], "seed")
+        self.assertEqual(option_state(ctx)["banner"], "on")  # (back to the YAML's value)
         self.assertEqual(option_state(ctx)["research"], "off")
         proc("/research on")
         self.assertEqual(option_state(ctx)["research"], "on")
@@ -122,7 +123,7 @@ class OptionsTabTests(unittest.TestCase):
     def test_deathlink_toggle(self) -> None:  # (user, 2026-11-21: on/off from the client, not only the YAML)
         from ..client.options_tab import option_state, status_text
         ctx, proc, out, _ = self.make()
-        self.assertEqual((option_state(ctx)["deathlink"], option_state(ctx)["deathlink_active"]), ("seed", False))
+        self.assertEqual((option_state(ctx)["deathlink"], option_state(ctx)["deathlink_active"]), ("off", False))
         proc("/deathlink on")
         self.assertEqual((option_state(ctx)["deathlink"], option_state(ctx)["deathlink_active"]), ("on", True))
         self.assertIn("DeathLink: on (set with /deathlink)", out[-1])
@@ -133,7 +134,7 @@ class OptionsTabTests(unittest.TestCase):
         self.assertIsNone(ctx._pending_kill)  # (a death received just before is dropped)
         ctx.session.death_link = True
         proc("/deathlink seed")
-        self.assertEqual((option_state(ctx)["deathlink"], option_state(ctx)["deathlink_active"]), ("seed", True))
+        self.assertEqual((option_state(ctx)["deathlink"], option_state(ctx)["deathlink_active"]), ("on", True))
 
     def test_folder_command_keeps_windows_path(self) -> None:
         from ..client.options_tab import folder_command, option_state

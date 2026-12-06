@@ -336,6 +336,7 @@ GLOBAL_UPGRADES = {
     "Progressive Weapon Capacity": "weapon_capacity_upgrades",
     "Progressive Seal Slot": "seal_slot_upgrades",
     "Weapon Fusion": "weapon_fusion",
+    "XP Boost": "xp_boosts",  # 0.9.95: raises the game mod's XP multiplier (append only: item ids follow this order)
 }
 
 # Game features that can be locked until their item arrives (names UNVERIFIED; the hook decides how each locks).

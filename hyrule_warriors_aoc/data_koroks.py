@@ -124,3 +124,13 @@ KOROK_RUNES: dict[tuple[str, int], tuple[str, ...]] = {
     ("All Hyrule, United", 6): ("Stasis",),
     ("Defend Hyrule Castle", 1): ("Remote Bombs",),
 }
+
+# Still balloons (the Korok table's balloon kind; tracker data_positions "still balloon"): the balloon dodges melee hits
+# (it spins away), so it takes Link's arrows or Stasis to stop it first (user, 2026-12-05: "some of the balloon korok
+# seeds need link to use his arrow ability ... assume stasis can open those checks too"; guides: Stasis, then attack).
+# Moving targets (kind 15) stay Stasis only: arrows alone make them spin.
+BALLOON_LINK = "Link"
+KOROK_BALLOONS: frozenset[tuple[str, int]] = frozenset({
+    ("The Battle of Hyrule Field", 2), ("Road to the Ancient Lab", 3), ("Mipha, the Zora Princess", 1),
+    ("The Yiga Clan Attacks!", 3), ("Freeing Korok Forest", 8), ("Hair-Width Trial: Expert+", 1),
+})

@@ -33,6 +33,14 @@ class AoCTestBase(WorldTestBase):
                  if c not in self.world.starting_characters]
         if names:
             self.collect_by_name(names)
+        # A free-party story mission whose support heroes (AI allies) are all you have needs one other hero
+        # (world.party_needs). Rare in the defaults: starters Daruk, Revali, Hestu and Mipha left Calamity Strikes with
+        # no hero to pick (seed 14785807656972457119, 2026-12-05) - the logic was right, this helper wasn't.
+        have = set(self.world.starting_characters) | {"Mipha", "Daruk", "Revali", "Urbosa"}
+        for allowed in self.world.party_needs.values():
+            if not have & set(allowed):
+                self.collect_by_name(f"Character: {allowed[0]}")
+                have.add(allowed[0])
 
     def location_names(self) -> set[str]:
         """Every check except the bonus checks on story clears (those depend on the item count)."""

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import json
 import logging
 import os
+import random
 import sys
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -172,6 +175,80 @@ class AoCCommandProcessor(ClientCommandProcessor):
         self.output("Goal banner: " + ("on" if self.ctx.banner_on() else "off")
                     + (" (your YAML's setting)" if self.ctx.banner_pref is None else " (set with /goal_banner)"))
 
+    def _cmd_map_rewards(self, state: str = "") -> None:
+        """Quest and challenge descriptions on the world map start with what their check really holds. "/map_rewards on"
+        or "/map_rewards off" (remembered on this PC)."""
+        from .settings import load_settings, save_setting
+        state = state.lower()
+        if state in ("on", "off"):
+            save_setting("map_rewards", state == "on")
+            self.ctx.map_rewards_pref = load_settings().get("map_rewards")
+            self.ctx._rewards_at = 0.0
+        self.output("Real rewards in map descriptions: " + ("on" if self.ctx.map_rewards_on() else "off"))
+
+    def _cmd_popups(self, state: str = "") -> None:
+        """Where item notices (received, sent, hints) show: "/popups in_game" (the game's own pop-ups: the character
+        pop-up in missions, the map's message window on the world map), "/popups overlay" (over the emulator window)
+        or "/popups seed" (your YAML's item_notices). Remembered on this PC."""
+        from .settings import save_setting
+        state = state.lower().replace("-", "_")
+        value = {"on": "in_game", "ingame": "in_game", "game": "in_game", "off": "overlay"}.get(state, state)
+        if value in ("in_game", "overlay", "seed"):
+            save_setting("item_notices", None if value == "seed" else value)
+            self.ctx.popups_pref = None if value == "seed" else value
+        self.output("Item notices: " + ("in the game" if self.ctx.popups_on() else "over the game window (overlay)")
+                    + (" (your YAML's setting)" if self.ctx.popups_pref is None else " (set with /popups)"))
+
+    def _cmd_notice_speaker(self, state: str = "") -> None:
+        """Who says the item notices in the mission pop-up: "/notice_speaker last" (whoever spoke last, as before),
+        "/notice_speaker random" (a random character each time) or "/notice_speaker hero" (the hero you control;
+        Terrako speaks for Link). Remembered on this PC."""
+        from .settings import save_setting
+        state = state.lower()
+        value = {"last_speaker": "last", "your_hero": "hero", "you": "hero", "rand": "random"}.get(state, state)
+        if value in NOTICE_SPEAKERS:
+            save_setting("notice_speaker", value)
+            self.ctx.speaker_pref = value
+        self.output("Item notices in missions are said by: " + NOTICE_SPEAKERS[self.ctx.speaker_pref])
+
+    def _cmd_dialogue(self, state: str = "") -> None:
+        """Shuffle the character lines that pop up during missions (just for fun). "/dialogue on" or "/dialogue off"
+        (remembered on this PC, takes effect at once); "/dialogue seed" follows your YAML's shuffle_dialogue again."""
+        from .settings import load_settings, save_setting
+        state = state.lower()
+        if state in ("on", "off", "seed"):
+            save_setting("shuffle_dialogue", None if state == "seed" else state == "on")
+            self.ctx.dialogue_pref = load_settings().get("shuffle_dialogue")
+            self.ctx._dialogue_at = 0.0
+        self.output("Mid-mission dialogue shuffle: " + ("on" if self.ctx.dialogue_on() else "off")
+                    + (" (your YAML's setting)" if self.ctx.dialogue_pref is None else " (set with /dialogue)"))
+
+    def _cmd_enemies(self, state: str = "") -> None:
+        """Shows the enemy and ally randomizer settings. They are fixed by the seed's YAML; only a seed made before the
+        options existed (before 0.9.95) can set them here: "/enemies vanilla|shuffled|randomized" for the enemies,
+        "/enemies allies vanilla|shuffled|randomized" for the allies."""
+        from .settings import load_settings, save_setting
+        state = state.lower()
+        allies = state.startswith("allies")
+        if allies:
+            state = state[len("allies"):].strip()
+        if state and self.ctx.session and self.ctx.session.enemy_randomizer_fixed:
+            self.output("The enemy randomizer is set by this seed's YAML and can't be changed.")
+            state = ""
+        if state in ("vanilla", "off", "shuffled", "shuffle", "randomized", "random", "seed"):
+            value = {"off": "vanilla", "shuffle": "shuffled", "random": "randomized"}.get(state, state)
+            save_setting("ally_randomizer" if allies else "enemy_randomizer", None if value == "seed" else value)
+            self.ctx.enemies_pref = load_settings().get("enemy_randomizer")
+            self.ctx._enemies_at = 0.0
+        mode = self.ctx.enemies_mode()
+        fixed = bool(self.ctx.session and self.ctx.session.enemy_randomizer_fixed)
+        mixed = bool(self.ctx.session and getattr(self.ctx.session, "mix_enemy_tiers", False))
+        self.output(f"Enemy randomizer: {mode}, allies: {self.ctx.allies_mode()}"
+                    + (", elites and bosses mixed" if mixed else "")
+                    + (" (this seed's YAML)" if fixed or self.ctx.enemies_pref is None else " (set with /enemies)")
+                    + ("" if not self.ctx.live or self.ctx.live.enemy_hook_active() else
+                       " - the game mod in the running game is older: restart the game after the client updates it"))
+
     def _cmd_deathlink(self, state: str = "") -> None:
         """DeathLink: when anyone linked dies, you die too (and they do when you die in a mission). "/deathlink on" or
         "/deathlink off" (remembered on this PC, takes effect at once); "/deathlink seed" follows your YAML's
@@ -312,6 +389,19 @@ class AoCCommandProcessor(ClientCommandProcessor):
             self.output("Gifts: " + ", ".join(f"{k} x{v}" for k, v in counts.items()))
 
 
+NOTICE_SPEAKERS = {"last": "whoever spoke last", "random": "a random character",
+                   "hero": "the hero you control (Terrako for Link)"}
+
+
+def _notices_pref(settings: dict) -> str | None:
+    """The /popups choice kept on this PC ("in_game" / "overlay"), None = follow the seed. (Before 0.9.95 it was the
+    on/off setting ingame_popups; off meant the overlay only.)"""
+    value = settings.get("item_notices")
+    if value in ("in_game", "overlay"):
+        return value
+    return "overlay" if settings.get("ingame_popups") is False else None
+
+
 class AoCContext(CommonContext):
     game = GAME_NAME
     items_handling = 0b111  # the server hands us every item; the game never holds them locally
@@ -343,6 +433,29 @@ class AoCContext(CommonContext):
         self._banner_tip: tuple[str, float] | None = None
         from .settings import load_settings
         self.banner_pref: bool | None = load_settings().get("goal_banner")  # /goal_banner; None = the seed's option
+        self.dialogue_pref: bool | None = load_settings().get("shuffle_dialogue")  # /dialogue; None = the seed's option
+        self._dialogue_written: dict[int, bytes] = {}  # table address -> what the client wrote there
+        self._dialogue_original: dict[int, bytes] = {}  # table address -> the game's own table
+        self._dialogue_at = 0.0
+        self.enemies_pref: str | None = load_settings().get("enemy_randomizer")  # /enemies; None = the seed's option
+        self._enemies_written: bytes | None = None
+        self._enemies_at = 0.0
+        # Tracker tab (client/tracker.py): this slot's slot_data, its rebuilt logic and the world map's cursor
+        self.aoc_slot_data: dict[str, Any] | None = None
+        self.aoc_tracker = None
+        self.aoc_tracker_failed = False
+        self.aoc_map_cursor: tuple[int, int] | None = None
+        self.popups_pref: str | None = _notices_pref(load_settings())  # /popups: "in_game" / "overlay"; None = the seed's
+        self._popup_queue: list[str] = []
+        self._popup_at = 0.0
+        # /notice_speaker (user, 2026-12-05: the last speaker "can be repetitive"): "last", "random" or "hero"
+        speaker = load_settings().get("notice_speaker")
+        self.speaker_pref: str = speaker if speaker in NOTICE_SPEAKERS else "last"
+        self._map_notice_restore_at = 0.0  # when to put back the text rows a map notice borrowed
+        self.map_rewards_pref: bool | None = load_settings().get("map_rewards")  # /map_rewards; None = on
+        self._rewards_at = 0.0
+        self._rewards_written: dict[int, bytes] = {}  # string address -> what the client wrote there
+        self._rewards_original: dict[int, bytes] = {}  # string address -> the game's own description
         # /deathlink (user, 2026-11-21: on/off from the client, not only the YAML); None = the seed's death_link
         self.deathlink_pref: bool | None = load_settings().get("death_link")
         from .framerate import MODES, Pacer
@@ -385,11 +498,16 @@ class AoCContext(CommonContext):
         self._last_hp: float | None = None
         self._death_hold = False  # DeathLink: a received death holds your HP at 0 until the next hit
         self._dlc_warned = False  # the Expansion Pass question was asked
+        self._enemies_dlc: bool | None = None  # Expansion Pass units allowed in the enemy/ally randomizer (enemies_dlc)
         self._death_hold_task: asyncio.Task | None = None
         self._death_hold_source: str | None = None
         self._no_check_noted: set[str] = set()
         self.probe = None
         self._probe_task: asyncio.Task | None = None
+        self.aoc_player: tuple[str | None, float, float, float | None] | None = None  # Tracker tab marker
+        self.aoc_party: list[tuple[float, float, float, int]] = []  # the other party heroes (x, z, heading, party slot)
+        self.aoc_hero: int | None = None  # the party slot of the hero you control (its arrow colour)
+        self._player_task: asyncio.Task | None = None
         self._open_logged: set[str] = set()
         self._challenges_logged = False
         self._first_mission_noted = False
@@ -559,6 +677,7 @@ class AoCContext(CommonContext):
             if self.save_path and self.delivery and self._shelf().owner(self.save_path) is None:
                 self._shelf().set_owner(self.save_path, self.delivery.state_file.stem)  # the save this seed plays on
             self._start_probe()
+            self._start_player_marker()
             self._dlc_failsafe()  # (now the emulator in use is known)
             logger.info("Connected to Age of Calamity in %s: story and challenge clears are sent the moment "
                         "they happen; Rupee Pouch, Material Bundle and Character XP Gift arrive in game.",
@@ -685,6 +804,35 @@ class AoCContext(CommonContext):
             if self.deathlink_on():
                 await self._death_link_tick()
             self._frame_rate_tick()
+            if self._popup_queue or self._map_notice_restore_at:
+                try:
+                    if not self.popups_on():
+                        self._popup_queue.clear()
+                    if self.live._battle_character():
+                        self._popup_tick()  # missions: the character pop-up
+                    else:
+                        self._map_popup_tick()  # world map: the map's own message window
+                except Exception as e:  # never let this drop the game connection
+                    logger.debug("pop-up: %s", e)
+            if (self.map_rewards_on() or self._rewards_written) and not self.live._battle_character():
+                try:
+                    self._rewards_tick()
+                except Exception as e:  # never let this drop the game connection
+                    logger.debug("map rewards: %s", e)
+            if not self.live._battle_character():
+                try:
+                    self._enemies_tick()
+                except Exception as e:  # never let this drop the game connection
+                    logger.debug("enemy randomizer: %s", e)
+                try:  # (the Tracker tab follows the mission under the world map's cursor)
+                    self.aoc_map_cursor = self.live.map_selection()
+                except Exception as e:
+                    logger.debug("map cursor: %s", e)
+            if self.dialogue_on() or self._dialogue_written:
+                try:
+                    self._dialogue_tick()
+                except Exception as e:  # never let this fun feature drop the game connection
+                    logger.debug("dialogue shuffle: %s", e)
             mod = self.live.rune_mod_active()
             if mod:  # the patched game reads only the client's rune flags: write them for every seed
                 if self._rune_mod_noted is not True:
@@ -693,6 +841,8 @@ class AoCContext(CommonContext):
                     self.live.hold_rune_mission(False)  # an older client may have held Road open: put its clear back
                 if changed := self.live.set_mod_runes(self.session.mod_rune_flags()):
                     probe_logger.info("Sheikah Slate (mod): %s", ", ".join(changed))
+                if self.live.xp_hook_active() and self.live.set_xp_multiplier(xp := self.session.xp_multiplier()):
+                    logger.info("XP multiplier: x%g.", xp)
             elif mod is False and self._rune_mod_noted is not False:
                 self._rune_mod_noted = False
                 if self.session.runes_shuffled and self.session.rune_items and len(self.session.rune_items) == 4:
@@ -867,6 +1017,36 @@ class AoCContext(CommonContext):
                 record = MISSION_RECORD_IDS[name][0]
                 live.expect("Challenge opened", lambda r=record: (
                     (lambda st: (st[0] >= 2, f"states {st}"))(live.mission_states(r))), challenge=name)
+
+    def _start_player_marker(self) -> None:
+        """The Tracker tab's live party markers (user, 2026-12-04: "display a player position marker that looks similar
+        to the one ingame ... and have it update live"; 2026-12-05: "it should display all characters with the correct
+        arrow color"): four times a second, in a mission, ctx.aoc_player = (the mission's place, x, z, heading) of the
+        hero you control, ctx.aoc_hero = its party slot and ctx.aoc_party = the other heroes (x, z, heading, slot),
+        read from the game's party table (live_hook.party)."""
+        from .tracker import cursor_place
+        if self._player_task and not self._player_task.done():
+            return
+
+        async def loop() -> None:
+            while self.live is not None:
+                try:
+                    party = self.live.party()
+                    mine = [h for h in party[1] if h[0] == party[0]] if party else []
+                    if not mine:
+                        self.aoc_player, self.aoc_party, self.aoc_hero = None, [], None
+                    else:
+                        slot, x, _y, z, heading = mine[0]
+                        self.aoc_hero = slot
+                        self.aoc_party = [(hx, hz, hh, hs) for hs, hx, _hy, hz, hh in party[1] if hs != slot]
+                        self.aoc_player = (cursor_place(self.live.map_selection()), x, z, heading)
+                except Exception as e:  # the marker is a nicety: never disturb play
+                    logger.debug("player marker: %s", e)
+                    self.aoc_player, self.aoc_party, self.aoc_hero = None, [], None
+                await asyncio.sleep(0.25)
+            self.aoc_player = None
+
+        self._player_task = asyncio.create_task(loop(), name="player marker")
 
     def _start_probe(self) -> None:
         """Passive, read-only research probe (client/probe.py) in its own thread, so it never slows the live hook."""
@@ -1098,6 +1278,7 @@ class AoCContext(CommonContext):
             self.room_seed = str(args.get("seed_name", ""))
         elif cmd == "Connected":
             self.session = Session(args["slot_data"])
+            self.aoc_slot_data, self.aoc_tracker, self.aoc_tracker_failed = args["slot_data"], None, False
             self.apply_frame_rate_mode()
             asyncio.create_task(self.update_death_link(self.deathlink_on()), name="death link tag")
             self.session.note_activity(time.time())
@@ -1185,7 +1366,7 @@ class AoCContext(CommonContext):
         for k in fresh:
             self._audit({"finding": "received", "item": names[k], "from": self.player_names.get(new[k].player, "")})
         for k in fresh:  # the overlay shows them one at a time
-            self.overlay.show(notices[k]["text"])
+            self._notice(notices[k]["text"])
             await self.bridge.send(notices[k])
         if self.delivery and self._items_applied > announced:
             self.delivery.state["announced"] = self._items_applied
@@ -1203,9 +1384,14 @@ class AoCContext(CommonContext):
         """Hint one unchecked location after a long quiet spell, so there is always a next target."""
         while self.session:
             await asyncio.sleep(30)
-            if self.session and self.session.rescue_due(time.time()):
-                logger.info("No new checks for a while - revealing a hint.")
-                await self._scout_random_hint()
+            try:
+                if self.session and self.session.rescue_due(time.time()):
+                    logger.info("No new checks for a while - revealing a hint.")
+                    await self._scout_random_hint()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 - (a dropped server connection: try again next time)
+                logger.debug("stuck rescue: %s", e)
 
     async def _grant_free_hints(self) -> None:
         """Every N story missions, scout one random unchecked location as a hint."""
@@ -1280,7 +1466,7 @@ class AoCContext(CommonContext):
             notice = make_notice("hint", item=item_name, location=location)
         else:
             return
-        self.overlay.show(notice["text"])
+        self._notice(notice["text"])
         asyncio.create_task(self.bridge.send(notice), name="forward notice")
 
     # --- game -> multiworld --------------------------------------------------------------
@@ -1429,6 +1615,9 @@ class AoCContext(CommonContext):
             if tally.update(self.live.material_counts(), self.live.material_writes):
                 self.delivery.save_state()
         self._progress_last = reached(s.ids, s.gather_counts, hero_levels, weapon_levels, tally)
+        # (the Tracker tab shows these: each hero's level now, each material's total)
+        self.aoc_levels = {"hero_level": hero_levels, "weapon_level": weapon_levels}
+        self.aoc_tally = tally
         return self._progress_last
 
     def _install_mod_now(self) -> bool:
@@ -1467,34 +1656,59 @@ class AoCContext(CommonContext):
                         ", ".join(os.path.dirname(os.path.dirname(os.path.dirname(p))) for p in written))
 
     async def _save_loop(self) -> None:
+        """Once a second, for as long as the client runs. A failure in one pass is logged and the next pass runs
+        (2026-12-03 review: before, any error other than a lost game ended this loop for good, and the client went
+        on looking connected while it no longer watched the game, sent checks or gave items)."""
+        seen: dict[str, int] = {}
         while not self.exit_event.is_set():
             await asyncio.sleep(1)
-            self.maybe_install_rune_mod()
-            if not self.session or not self._ensure_delivery():
-                continue
-            if sys.platform == "win32":
-                await self._live_tick()
-            if not self.save_path and time.time() >= self._save_search_at:
-                self._save_search_at = time.time() + 30  # a save made after connecting is picked up too
-                self._find_save_path()
-            if self.save_watcher:
-                batch = self.save_watcher.poll()
-                if self._hold_batch(batch, "the save file", not self._save_polled):
-                    batch = []
-                self._save_polled = True
-                for m in batch:
-                    if self.session.difficulty_lock and m.get("type") in ("mission_cleared", "challenge_cleared"):
-                        continue  # the save reader doesn't see difficulties: the live hook decides (_counted_clears)
-                    if self.live is None:
-                        logger.info("Save shows cleared: %s", m.get("mission") or m.get("challenge"))
-                    await self._on_game_message(m)
-            if self.live is None and time.time() >= self._starter_check_at:
-                self._starter_check_at = time.time() + (2 if self.save_belongs_elsewhere() else 10)  # (a quick reopen must not miss it)
-                self._follow_emulator()
-                self.maybe_install_starter()
-                self.sync_saves()
-            if self.live is None:
-                self._deliver_to_save_file()
+            try:
+                await self._save_loop_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 - keep the client working; the full error goes to the log
+                key = f"{type(e).__name__}: {e}"
+                seen[key] = seen.get(key, 0) + 1
+                if seen[key] == 1:
+                    logger.warning("Client error (it keeps running; please report this with the log): %s", key,
+                                   exc_info=True)
+                elif seen[key] in (10, 100, 1000):
+                    logger.warning("The same client error happened %d times: %s", seen[key], key)
+                if self.live is not None:  # a half-read game state: attach again from scratch
+                    try:
+                        self.live.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    self.live = None
+                    self._rune_mod_noted = None
+
+    async def _save_loop_once(self) -> None:
+        self.maybe_install_rune_mod()
+        if not self.session or not self._ensure_delivery():
+            return
+        if sys.platform == "win32":
+            await self._live_tick()
+        if not self.save_path and time.time() >= self._save_search_at:
+            self._save_search_at = time.time() + 30  # a save made after connecting is picked up too
+            self._find_save_path()
+        if self.save_watcher:
+            batch = self.save_watcher.poll()
+            if self._hold_batch(batch, "the save file", not self._save_polled):
+                batch = []
+            self._save_polled = True
+            for m in batch:
+                if self.session.difficulty_lock and m.get("type") in ("mission_cleared", "challenge_cleared"):
+                    continue  # the save reader doesn't see difficulties: the live hook decides (_counted_clears)
+                if self.live is None:
+                    logger.info("Save shows cleared: %s", m.get("mission") or m.get("challenge"))
+                await self._on_game_message(m)
+        if self.live is None and time.time() >= self._starter_check_at:
+            self._starter_check_at = time.time() + (2 if self.save_belongs_elsewhere() else 10)  # (a quick reopen must not miss it)
+            self._follow_emulator()
+            self.maybe_install_starter()
+            self.sync_saves()
+        if self.live is None:
+            self._deliver_to_save_file()
 
     def _several_emulators(self) -> bool:
         """More than one emulator is open (Ryujinx and Eden, or two of one): the client refuses to touch the game or
@@ -1668,6 +1882,259 @@ class AoCContext(CommonContext):
         self._starter_reason = None
         self.set_save_path(path)  # watch the new save from scratch
 
+    def popups_on(self) -> bool:
+        """Item notices go to the game's own pop-ups (else to the overlay): /popups, or else the seed's item_notices
+        (in the game unless set to overlay)."""
+        if self.popups_pref in ("in_game", "overlay"):
+            return self.popups_pref == "in_game"
+        return getattr(self.session, "item_notices", "in_game") != "overlay" if self.session else True
+
+    def _notice(self, text: str) -> None:
+        """One item notice: in the game (queued for its pop-ups) or over the game window. With no game connected it
+        goes to the overlay, so nothing is lost."""
+        if self.popups_on() and self.live:
+            self.queue_popup(text)
+        else:
+            self.overlay.show(text)
+
+    POPUP_GAP = 4.0  # seconds between two notices in the game's pop-up
+    POPUP_QUEUE = 6  # more waiting than this: one summary line instead
+
+    def queue_popup(self, text: str) -> None:
+        if self.popups_on():
+            self._popup_queue.append(text)
+
+    def _popup_tick(self) -> None:
+        """Show the next queued notice in the game's pop-up when the box is free (missions only)."""
+        now = time.monotonic()
+        if self._map_notice_restore_at and now >= self._map_notice_restore_at:  # (a mission entered right after a
+            self.live.restore_map_notice()  # world-map notice: its borrowed text rows go back here too)
+            self._map_notice_restore_at = 0.0
+        if not self._popup_queue or now < self._popup_at:
+            return
+        from .text_mod import popup_text
+        if len(self._popup_queue) > self.POPUP_QUEUE:
+            self._popup_queue = [f"{len(self._popup_queue)} items arrived and were sent (see the client)"]
+        if self.live.show_line(popup_text(self._popup_queue[0]), self.notice_speaker()):
+            self._popup_queue.pop(0)
+            self._popup_at = now + self.POPUP_GAP
+
+    def notice_speaker(self) -> str | None:
+        """Who says the next item notice in a mission (/notice_speaker): a live_hook.SPEAKERS name, or None for
+        whoever spoke last (also for a hero without lines of their own, Calamity Ganon and the Guardian)."""
+        from .live_hook import HERO_SPEAKERS, SPEAKERS
+        if self.speaker_pref == "random":
+            return random.choice(sorted(SPEAKERS))
+        if self.speaker_pref == "hero" and self.live:
+            return HERO_SPEAKERS.get(self.live.controlled_hero() or 0)
+        return None
+
+    MAP_NOTICE_GAP = 3.0  # seconds after a map notice opened before the next may (it also waits for A)
+
+    def _map_popup_tick(self) -> None:
+        """On the world map: show what is queued in the map's own message window, several notices in one (the window
+        waits for A, so one per notice would be a lot of presses). The borrowed text rows go back a moment later."""
+        now = time.monotonic()
+        if self._map_notice_restore_at and now >= self._map_notice_restore_at:
+            self.live.restore_map_notice()
+            self._map_notice_restore_at = 0.0
+        if not self._popup_queue or now < self._popup_at or self._map_notice_restore_at:
+            return
+        from .text_mod import map_notice_text
+        text, used = map_notice_text(self._popup_queue)
+        if self.live.show_map_notice(text):
+            del self._popup_queue[:used]
+            self._map_notice_restore_at = now + 1.5
+            self._popup_at = now + self.MAP_NOTICE_GAP
+
+    def map_rewards_on(self) -> bool:
+        return self.map_rewards_pref is not False
+
+    NO_CHECK, ALL_DONE = "No check in this seed", "All checks done"
+
+    def reward_lines(self) -> dict[tuple[str, str], list[str]]:
+        """("quest" or "mission", name) -> the lines its map description shows, the same as the overlay's cursor panel:
+        what each check not yet done holds (the plain check first, then bonus and harder-difficulty ones; another
+        player's item is "JB's Flippers", one of yours just its name; "?" until the server has told us), or "All checks
+        done". Names with no check in this seed are left out (the description then says NO_CHECK)."""
+        from ..data_challenges import CHALLENGE_BY_NAME
+        if not self.session:
+            return {}
+        groups: dict[tuple[str, str], list[int]] = {}
+        for loc_id in sorted(set(self.missing_locations) | set(self.checked_locations)):
+            location = self.location_names.lookup_in_slot(loc_id, self.slot)
+            if not location:
+                continue
+            plain = re.sub(r" \((Bonus \d+|Normal|Hard|Very Hard)\)$", "", location)
+            if plain.startswith("Quest: "):
+                key = ("quest", plain[len("Quest: "):])
+            elif plain.startswith("Challenge: ") and plain[len("Challenge: "):] in CHALLENGE_BY_NAME:
+                key = ("mission", plain[len("Challenge: "):])
+            elif plain.startswith("Clear: "):
+                key = ("mission", plain[len("Clear: "):])
+            else:
+                continue
+            ids = groups.setdefault(key, [])
+            ids.insert(0 if location == plain else len(ids), loc_id)
+        out = {}
+        for key, ids in groups.items():
+            left = [i for i in ids if i in self.missing_locations and i not in self.locations_checked]
+            lines = []
+            for i in left:
+                info = self.locations_info.get(i)
+                if info is None:
+                    lines.append("?")
+                    continue
+                item = self.item_names.lookup_in_slot(info.item, info.player)
+                lines.append(item if info.player == self.slot else f"{self.player_names.get(info.player, '?')}'s {item}")
+            out[key] = lines or [self.ALL_DONE]
+        return out
+
+    def _rewards_tick(self) -> None:
+        """Put the real reward at the top of quest and challenge descriptions (the world map shows them), every few
+        seconds while not in a mission; with /map_rewards off, put the game's own text back."""
+        from .live_hook import MISSION_TEXT, QUEST_TEXT
+        from .text_mod import read_text_table, reward_text
+        now = time.monotonic()
+        if now < self._rewards_at:
+            return
+        self._rewards_at = now + 5.0
+        lines = self.reward_lines() if self.map_rewards_on() else {}
+        for kind, index, columns in (("quest", QUEST_TEXT, 3), ("mission", MISSION_TEXT, 2)):
+            found = self.live.text_table(index)
+            if not found:
+                continue
+            va, body = found
+            for row in read_text_table(body, columns):
+                (_, name), (pos, desc) = row[0], row[1]
+                if not pos or not desc:
+                    continue
+                at = va + pos
+                if self._rewards_written.get(at) != desc:  # the game's own text (or reloaded): remember it
+                    self._rewards_original[at] = desc
+                    self._rewards_written.pop(at, None)
+                original = self._rewards_original[at]
+                line = lines.get((kind, name.decode("utf8", "replace"))) if self.map_rewards_on() else None
+                if line is None and self.map_rewards_on() and self.session:
+                    line = [self.NO_CHECK]
+                if line in ([self.NO_CHECK], [self.ALL_DONE]):
+                    want = line[0].encode()[:len(original)]
+                else:
+                    want = reward_text(original, line) if line else original
+                if want != desc:
+                    self.live.write_at(at, want + bytes(len(original) - len(want)))
+                    current = self.live.g.read(at, len(original))
+                    self._rewards_written[at] = current.split(b"\0")[0] if current else want
+                    if not line:
+                        self._rewards_written.pop(at, None)
+
+    def enemies_mode(self) -> str:
+        """"vanilla", "shuffled" or "randomized": the seed's enemy_randomizer, fixed (user, 2026-11-29). Only a seed
+        from before the option (no enemy_randomizer in its slot data) uses /enemies, remembered on this PC."""
+        from .enemies import MODES
+        fixed = bool(self.session and getattr(self.session, "enemy_randomizer_fixed", False))
+        if not fixed and self.enemies_pref in MODES:
+            return self.enemies_pref
+        value = self.session.enemy_randomizer if self.session else 0
+        return MODES[value] if 0 <= value < len(MODES) else "vanilla"
+
+    def allies_mode(self) -> str:
+        """The seed's ally_randomizer (fixed). A seed from before the option uses the PC's setting (ally_randomizer in
+        settings.json, set with "/enemies allies <mode>"), else vanilla."""
+        from .enemies import MODES
+        from .settings import load_settings
+        fixed = bool(self.session and getattr(self.session, "enemy_randomizer_fixed", False))
+        pref = load_settings().get("ally_randomizer")
+        if not fixed and pref in MODES:
+            return pref
+        value = getattr(self.session, "ally_randomizer", 0) if self.session else 0
+        return MODES[value] if 0 <= value < len(MODES) else "vanilla"
+
+    def enemies_dlc(self) -> bool:
+        """Whether the enemy and ally randomizer may use Expansion Pass units (user, 2026-12-05: "make sure the DLC is
+        installed, otherwise have them default to non DLC types"): only when the seed includes the DLC (include_dlc;
+        /no_dlc turns it off) and the emulator in use doesn't say a wave is missing. Read once per connection."""
+        if not self.session or not getattr(self.session, "include_dlc", True):
+            return False
+        if getattr(self, "_enemies_dlc", None) is None:
+            from .dlc import missing_waves
+            try:
+                missing = missing_waves()
+            except Exception as e:  # (never let this break the randomizer: without an answer, no DLC units)
+                logger.debug("DLC check for the enemy randomizer failed: %s", e)
+                missing = ["?"]
+            if missing is None:
+                return True  # (no single emulator running yet: ask again next time)
+            self._enemies_dlc = not missing
+            if missing:
+                logger.info("Enemy and ally randomizer: Expansion Pass not detected, so only base-game enemy types are used.")
+        return self._enemies_dlc
+
+    def _enemies_tick(self) -> None:
+        """On the world map, keep the game mod's enemy table set for the mission under the cursor (it is read while the
+        mission loads), or empty with the randomizer off. At most once a second; writes only when it changes."""
+        from .enemies import TABLE_SIZE, table
+        now = time.monotonic()
+        if now < self._enemies_at:
+            return
+        self._enemies_at = now + 1.0
+        if not self.live.enemy_hook_active():
+            return
+        mode, allies = self.enemies_mode(), self.allies_mode()
+        if mode == "vanilla" and allies == "vanilla":
+            want = bytes(TABLE_SIZE)
+        else:
+            selection = self.live.map_selection()
+            if not selection or selection[1] not in (2, 3) or not self.session:
+                return  # (not on a mission: keep what is there)
+            want = table(selection[0], mode, f"{self.room_seed or self.seed_name or ''}:{self.slot}", allies,
+                         getattr(self.session, "keep_final_boss", True),
+                         getattr(self.session, "keep_lab_guardian", True), self.enemies_dlc(),
+                         getattr(self.session, "mix_enemy_tiers", False))
+        if want != self._enemies_written or self.live.enemy_table(len(want)) != want:
+            if self.live.write_enemy_table(want):
+                self._enemies_written = want
+
+    def dialogue_on(self) -> bool:
+        """Mid-mission dialogue shuffle in use: /dialogue (remembered on this PC) or else the seed's shuffle_dialogue."""
+        if self.dialogue_pref is not None:
+            return bool(self.dialogue_pref)
+        return bool(self.session and self.session.shuffle_dialogue)
+
+    def _dialogue_tick(self) -> None:
+        """Shuffle the loaded character-line tables each time the game loads fresh ones (a mission, a restart); with
+        the shuffle off, put back what the client changed. At most once a second."""
+        import random
+        from .live_hook import HookError
+        now = time.monotonic()
+        if now < self._dialogue_at:
+            return
+        self._dialogue_at = now + 1.0
+        try:
+            tables = self.live.dialogue_tables()
+        except HookError:
+            return
+        mine = {va: body for va, body in tables.items() if self._dialogue_written.get(va) == body}
+        if not self.dialogue_on():
+            back = {va: self._dialogue_original[va] for va in mine if va in self._dialogue_original}
+            if back:
+                self.live.write_dialogue(back)
+                probe_logger.info("Dialogue shuffle off: %d tables put back.", len(back))
+            self._dialogue_written.clear()
+            return
+        fresh = {va: body for va, body in tables.items() if va not in mine}
+        if not fresh:
+            return
+        for va, body in fresh.items():
+            self._dialogue_original[va] = body
+        from .text_mod import shuffle_tables
+        originals = {va: self._dialogue_original.get(va, body) for va, body in tables.items()}
+        seed = f"{self.room_seed or self.seed_name or ''}:{self.slot}:{sorted(len(b) for b in originals.values())}"
+        new = shuffle_tables(originals, random.Random(seed))
+        self.live.write_dialogue(new)
+        self._dialogue_written = dict(new)
+        probe_logger.info("Dialogue shuffled: %d tables (%d new).", len(new), len(fresh))
+
     def deathlink_on(self) -> bool:
         """DeathLink in use: /deathlink (remembered on this PC) or else the seed's death_link."""
         if self.deathlink_pref is not None:
@@ -1798,6 +2265,11 @@ class AoCContext(CommonContext):
 
     async def shutdown(self) -> None:
         self.overlay.enabled = False
+        if self.live is not None and getattr(self, "_map_notice_restore_at", None):
+            try:  # (a world-map notice still up: the game's own message row back before the client exits)
+                self.live.restore_map_notice()
+            except Exception:  # noqa: BLE001
+                pass
         self.pacer.stop(wait=2.0)  # (its thread puts the game's own 30 FPS back before the client exits)
         await self.bridge.stop()
         await super().shutdown()
@@ -1817,6 +2289,11 @@ class AoCContext(CommonContext):
                     self.add_client_tab("Options", build_options_tab(self))  # the / commands as buttons and toggles
                 except Exception:  # (the client still works without the tab)
                     logging.getLogger("Client").exception("Options tab could not be built")
+                try:
+                    from .tracker_tab import build_tracker_tab
+                    self.add_client_tab("Tracker", build_tracker_tab(self))  # checks by mission, Korok/chest maps
+                except Exception:  # (the client still works without the tab)
+                    logging.getLogger("Client").exception("Tracker tab could not be built")
                 # Game Research: its own tab, so research lines don't bury the game's; furthest right and only while
                 # research is on (user, 2026-11-18), following /research and the Options tab without a restart.
                 from kivy.clock import Clock

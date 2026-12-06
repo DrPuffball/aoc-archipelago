@@ -101,6 +101,7 @@ LAB_NODES: list[LabNode] = [
     _flag(34, "Analyzing Vicious Behavior", "Vicious Monsters in Battle Info", 9, FLAGS, 0x1A0E),
 ]
 LAB_BY_NAME = {n.name: n for n in LAB_NODES}
+RELIC_NODES = ("The Ultimate Relic", "The Relic of Legend")  # both ask for The Future of Hyrule
 assert len(LAB_NODES) == LAB_NODE_COUNT and all(n.index == i for i, n in enumerate(LAB_NODES))
 
 # Reward items of their own (weapons are the existing weapon items). Order = item ids (append only).

@@ -17,7 +17,7 @@ from typing import Any
 
 UPGRADE_NAMES = {
     "Heart Container", "Combo Upgrade", "Special Gauge Upgrade", "Enhanced Ability",
-    "Progressive Weapon Capacity", "Progressive Seal Slot", "Weapon Fusion",
+    "Progressive Weapon Capacity", "Progressive Seal Slot", "Weapon Fusion", "XP Boost",
 }
 
 
@@ -213,6 +213,8 @@ class Session:
         self.upgrade_copies: dict[str, int] = {"Heart Container": 1, "Special Gauge Upgrade": 1,
                                                **slot_data.get("upgrade_copies", {})}
         self.challenge_by_level = int(slot_data.get("challenge_logic", 0)) == 1
+        # XP multiplier (0.9.95, game mod): 1x, plus xp_boost_percent per XP Boost item (user 2026-12-04)
+        self.xp_boost_percent = int(slot_data.get("xp_boost_percent", 50))
         # Seeds before 0.9.19 have no sheikah_runes: runes stay vanilla there.
         self.runes_shuffled = int(slot_data.get("sheikah_runes", 0)) == 1
         self.runes_all = int(slot_data.get("sheikah_runes", 0)) == 2  # start_with_all
@@ -236,6 +238,14 @@ class Session:
         self.pre_granted: dict[str, int] = {k: int(v) for k, v in slot_data.get("pre_granted", {}).items()}
         self.hero_level_cap = bool(slot_data.get("hero_level_cap", 0))
         self.goal_banner = bool(slot_data.get("goal_banner", 1))  # older seeds: on
+        self.shuffle_dialogue = bool(slot_data.get("shuffle_dialogue", 0))  # 0.9.95
+        self.enemy_randomizer = int(slot_data.get("enemy_randomizer", 0))  # 0.9.95: 0 vanilla, 1 shuffled, 2 randomized
+        self.enemy_randomizer_fixed = "enemy_randomizer" in slot_data  # (seeds from 0.9.95 on: locked to the YAML)
+        self.ally_randomizer = int(slot_data.get("ally_randomizer", 0))  # 0.9.95
+        self.mix_enemy_tiers = bool(slot_data.get("mix_enemy_tiers", 0))  # 0.9.95 (older seeds: tiers apart)
+        self.keep_final_boss = bool(slot_data.get("keep_final_boss", 1))  # 0.9.95 (older seeds: kept)
+        self.keep_lab_guardian = bool(slot_data.get("keep_lab_guardian", 1))  # 0.9.95 (older seeds: kept)
+        self.item_notices = str(slot_data.get("item_notices", "in_game"))  # 0.9.95: "in_game" or "overlay"
         self.frame_rate = str(slot_data.get("frame_rate", "60"))  # 0.9.89+; older seeds: 60 (the client's default)
 
         self.starting_characters: list[str] = list(slot_data["starting_characters"])
@@ -363,16 +373,28 @@ class Session:
         """Stored lab rewards ((block, offset) -> value) that follow received items; empty without lab checks."""
         if not self.ids["lab"] or not self.include_dlc:
             return {}
-        from ..data_lab import lab_values
-        return lab_values(self.upgrades, self.lab_items)
+        from ..data_lab import RELIC_BYTE, lab_values
+        values = lab_values(self.upgrades, self.lab_items)
+        if self.relics_precleared():  # (both relic nodes done: the Battle-Tested Guardian trial qualified)
+            values[RELIC_BYTE] = 2
+        return values
+
+    def relics_precleared(self) -> bool:
+        """The two relic nodes ask for The Future of Hyrule; when clearing it is the goal they hold no checks, so the
+        client starts them done (user, 2026-12-05: "those two should come in the game pre-cleared")."""
+        from ..data_lab import RELIC_NODES
+        return bool(self.ids["lab"]) and self.include_dlc and not any(n in self.ids["lab"] for n in RELIC_NODES)
 
     def lab_held(self) -> dict[int, bool]:
         """Lab nodes whose reward is the node being done (0.9.87): index -> its item received. Only for seeds that have
         those items (older seeds keep the game's reward)."""
         if not self.ids["lab"] or not self.include_dlc:
             return {}
-        from ..data_lab import LAB_STATE_NODES
-        return {i: bool(self.upgrades.get(item, 0)) for item, i in LAB_STATE_NODES.items() if item in self.lab_items}
+        from ..data_lab import LAB_BY_NAME, LAB_STATE_NODES, RELIC_NODES
+        held = {i: bool(self.upgrades.get(item, 0)) for item, i in LAB_STATE_NODES.items() if item in self.lab_items}
+        if self.relics_precleared():
+            held.update({LAB_BY_NAME[n].index: True for n in RELIC_NODES})
+        return held
 
     def on_korok_found(self, korok: str) -> int | None:
         return self._report("korok", korok)
@@ -565,6 +587,11 @@ class Session:
     def has_check(self, name: str) -> bool:
         """A story mission, challenge, quest or weapon that holds a location in this seed."""
         return any(name in table for table in self.ids.values())
+
+    def xp_multiplier(self) -> float:
+        """The factor the game mod applies to every hero XP gain (1.0 = the game's own XP)."""
+        boosts = min(self.upgrades.get("XP Boost", 0), int(self.upgrade_copies.get("XP Boost", 0)))
+        return (100 + boosts * self.xp_boost_percent) / 100
 
     def received_count(self, item: str) -> int:
         """Copies received of an upgrade-like item; Feature items count once."""

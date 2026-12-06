@@ -44,6 +44,10 @@ class GameModTests(unittest.TestCase):
         from ..client.rune_mod import DEATHLINK_HOOK, DEATHLINK_HOOK_CODE
         self.assertIn((DEATHLINK_HOOK, DEATHLINK_HOOK_CODE), [(at, d) for at, d in self.records])
 
+    def test_battle_info_for_uncleared_missions(self) -> None:
+        # the map panel's "Battle Info available" flag (+0x11d) stores 1 instead of state == 3 (cset w8, eq at 0xde9e00)
+        self.assertIn((0xDE9E00, struct.pack("<I", 0x52800028)), self.records)
+
 
 if __name__ == "__main__":
     unittest.main()

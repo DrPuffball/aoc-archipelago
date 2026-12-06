@@ -100,7 +100,7 @@ class GoalChallenges(Range):
     display_name = "Goal Challenges"
     range_start = 0
     range_end = 168  # the base game's challenges (no Expansion Pass), so the goal is always reachable
-    default = 25  # (user, 2026-11-02: default run review)
+    default = 50  # (user, 2026-12-05; was 25 since the 2026-11-02 default run review)
 
 
 class GoalQuests(Range):
@@ -383,6 +383,7 @@ class EnemyDefeatChecks(Toggle):
     total (spending them later doesn't take progress back). The counts follow how many a mission has: Bokoblins
     500 / 2000 / 5000, Moblins 10 / 30 / 75, Lynels 2 / 6 / 15 (tier 1 about a mission or two of play, tier 3 about
     twelve). 10 enemy types (enemies not yet seen in story missions are left out), up to Gathering Check Tiers each.
+    Only with enemy_randomizer: vanilla (shuffled or randomized enemies aren't where these counts expect them).
     """
 
     display_name = "Enemy Defeat Checks"
@@ -404,7 +405,8 @@ class MaterialChecks(Toggle):
     follow the material's rarity (common 20 / 60 / 150 ... very rare 1 / 3 / 8). 97 materials that story missions give
     on every clear or that their enemies drop (gems and other one-time rewards are left out), up to Gathering Check
     Tiers checks each. A material held at the game's 999 limit gains
-    nothing until some is spent.
+    nothing until some is spent. With enemy_randomizer shuffled or randomized, monster parts (enemy drops) hold no
+    gathering checks.
     """
 
     display_name = "Material Checks"
@@ -634,6 +636,23 @@ class IncludeDLC(DefaultOnToggle):
 
 # --- Heroes ---------------------------------------------------------------------------------------------------------
 
+class MaxHeroes(Range):
+    """
+    How many heroes the seed has. Link is always one of them; the rest are picked at random. The others are left out
+    entirely: their unlock items, upgrades, level checks, weapons and weapon checks, and the challenges that need them
+    (a hero's own training, a Champion's Divine Beast battles) and the quests behind those. The Expansion Pass story
+    missions stay (they are a story chain). A story mission that forces a left-out hero plays as story_party says for a
+    hero you don't have (Free swaps in one of yours, Borrowed lends them for that mission); story_party Vanilla plays
+    as Free here. goal_hope_of_all_hyrule (the 100% map) needs every hero, so with it this is ignored. The default is
+    every hero (with include_dlc, the Expansion Pass heroes too).
+    """
+
+    display_name = "Max Heroes"
+    range_start = 4
+    range_end = 21
+    default = 21
+
+
 class StartingCharacterCount(Range):
     """
     How many heroes you start with, picked at random from starting_character_pool.
@@ -652,7 +671,8 @@ class StartingCharacterPool(OptionSet):
     Heroes that can be picked as starting heroes (default: the 18 base-game heroes).
 
     Terrako, Calamity Ganon and the Great Fairies are fine to start with. Purah & Robbie, Sooga and the Battle-Tested
-    Guardian need include_dlc.
+    Guardian need include_dlc. If none of these heroes is in the seed (an empty pool, or max_heroes / include_dlc left
+    them all out), the starting heroes come from any of the seed's heroes.
     """
 
     display_name = "Starting Character Pool"
@@ -866,6 +886,27 @@ class SealSlotUpgrades(Range):
     default = 2
 
 
+class XpBoosts(Range):
+    """
+    "XP Boost" items in the pool. All XP in the game (heroes and weapons) is multiplied by one value that starts at 1x;
+    each XP Boost raises it by xp_boost_percent. Needs the game mod, which the client installs.
+    """
+
+    display_name = "XP Boost Items"
+    range_start = 0
+    range_end = 20
+    default = 4
+
+
+class XpBoostPercent(Range):
+    """How much each XP Boost adds to the XP multiplier, in percent (50 = +0.5x)."""
+
+    display_name = "XP Boost Size"
+    range_start = 10
+    range_end = 200
+    default = 50
+
+
 class WeaponItems(Range):
     """
     How many specific weapons are also items, so other players can send you one.
@@ -1019,6 +1060,107 @@ class GoalBanner(DefaultOnToggle):
     display_name = "Goal Progress Banner"
 
 
+class ShuffleDialogue(Toggle):
+    """
+    Just for fun: the character lines that pop up during missions (the boxes with a portrait) are shuffled, so everyone
+    says someone else's lines. Objectives and mission notices stay as they are. Voices are not changed.
+
+    Type "/dialogue on" or "/dialogue off" in the client (or use its Options tab) to change it for your own game.
+    """
+
+    display_name = "Shuffle Mid-Mission Dialogue"
+
+
+class ItemNotices(Choice):
+    """
+    Where notices about items (received, sent to others, hints) show up.
+
+    - in_game: in the game itself: in missions in the character pop-up, on the world map in the map's own message
+      window (several notices in one; press A to close it).
+    - overlay: over the emulator window (the client's overlay), as before.
+
+    Type "/popups in_game" or "/popups overlay" in the client (or use its Options tab) to change it for your own game.
+    """
+
+    display_name = "Item Notices"
+    option_in_game = 0
+    option_overlay = 1
+    default = 0
+
+
+class EnemyRandomizer(Choice):
+    """
+    Changes which enemies appear in missions. Enemies only ever change within their tier: regular enemies (the ones
+    you can't lock onto: Bokoblins, Lizalfos, Chuchus, Keese, Octoroks, Pebblits, Yiga Footsoldiers, soldiers),
+    elites (Moblins, Taluses, Hinoxes, Lynels, Wizzrobes, Guardians, Blademasters, captains, Moldugas) and bosses
+    (the Blights, Ganon, Astor, Sooga, Kohga and the other story characters you fight).
+
+    - vanilla: enemies as in the game.
+    - shuffled: every enemy type becomes another type of its tier, the same in every mission (for example all
+      Bokoblins become Lizalfos and all Lynels become Hinoxes).
+    - randomized: every single enemy gets its own random type from its tier.
+
+    mix_enemy_tiers lets elites and bosses change into each other (regular enemies still stay regular).
+
+    An enemy's escort troops change with it. Challenges and Expansion Pass missions change too. The Expansion Pass's own
+    enemy types (its new Wizzrobes, Moblin variants and others) are only used with include_dlc and when your game has
+    the DLC. Needs the game mod the client installs. The setting is fixed for the seed (the client can't change it).
+    """
+
+    display_name = "Enemy Randomizer"
+    option_vanilla = 0
+    option_shuffled = 1
+    option_randomized = 2
+    default = 1
+
+
+class KeepFinalBoss(DefaultOnToggle):
+    """
+    With enemy_randomizer shuffled or randomized, Calamity Ganon stays the final boss of The Future of Hyrule (the
+    rest of that mission's bosses still change). Off: he can be swapped like any other boss.
+    """
+
+    display_name = "Keep Final Boss"
+
+
+class KeepLabGuardian(DefaultOnToggle):
+    """
+    With enemy_randomizer shuffled or randomized, the Guardian in Road to the Ancient Lab stays a Guardian (the rest
+    of the mission's enemies still change). Off: it can be swapped like any other elite.
+    """
+
+    display_name = "Keep Lab Guardian"
+
+
+class MixEnemyTiers(Toggle):
+    """
+    With enemy_randomizer or ally_randomizer shuffled or randomized: elites and bosses (every enemy you can lock onto)
+    change into each other, so a Moblin can become a Blight and Astor can become a Lynel. Regular enemies (the army
+    you can't lock onto) still only change among themselves. Off: each tier stays separate.
+    """
+
+    display_name = "Mix Elites and Bosses"
+
+
+class AllyRandomizer(Choice):
+    """
+    The same for your allies (soldiers, captains and the story characters fighting with you; never your own party):
+    each changes only within its tier (regular, elite, boss).
+
+    - vanilla: allies as in the game.
+    - shuffled: every allied type becomes another type of its tier, the same in every mission.
+    - randomized: every single ally gets its own random type from its tier.
+
+    Fixed for the seed, like enemy_randomizer.
+    """
+
+    display_name = "Ally Randomizer"
+    option_vanilla = 0
+    option_shuffled = 1
+    option_randomized = 2
+    default = 0
+
+
 class FeaturedChallenge(Toggle):
     """One random challenge is the featured challenge: its check always holds a progression item."""
 
@@ -1054,6 +1196,7 @@ class StoryPacing(Range):
 
 @dataclass
 class AgeOfCalamityOptions(PerGameCommonOptions):
+    max_heroes: MaxHeroes
     starting_character_count: StartingCharacterCount
     starting_character_pool: StartingCharacterPool
     weapon_checks: WeaponChecks
@@ -1120,6 +1263,8 @@ class AgeOfCalamityOptions(PerGameCommonOptions):
     weapon_capacity_upgrades: WeaponCapacityUpgrades
     seal_slot_upgrades: SealSlotUpgrades
     weapon_fusion: WeaponFusion
+    xp_boosts: XpBoosts
+    xp_boost_percent: XpBoostPercent
     weapon_items: WeaponItems
     quest_reward_items: QuestRewardItems
     filler_weights: FillerWeights
@@ -1128,6 +1273,13 @@ class AgeOfCalamityOptions(PerGameCommonOptions):
     hint_runes: HintRunes
     hero_level_cap: HeroLevelCap
     goal_banner: GoalBanner
+    shuffle_dialogue: ShuffleDialogue
+    enemy_randomizer: EnemyRandomizer
+    ally_randomizer: AllyRandomizer
+    mix_enemy_tiers: MixEnemyTiers
+    keep_final_boss: KeepFinalBoss
+    keep_lab_guardian: KeepLabGuardian
+    item_notices: ItemNotices
     frame_rate: FrameRate
     game_mode: GameMode
     start_with_sheikah_sensor: StartWithSheikahSensor
@@ -1156,15 +1308,18 @@ option_groups = [
                           SideMissionsPerUnlock]),
     OptionGroup("Challenges and Quests", [ChallengeUnlockOrder, QuestUnlockOrder, PostStoryUnlock, ChallengeLogic,
                                           WeaponCheckLogic]),
-    OptionGroup("Heroes", [StartingCharacterCount, StartingCharacterPool, MinimumCharacterLevel, CatchUpLevels,
+    OptionGroup("Heroes", [MaxHeroes, StartingCharacterCount, StartingCharacterPool, MinimumCharacterLevel, CatchUpLevels,
                            HeroLevelCap]),
     OptionGroup("Open from the Start", [StartWithSheikahSensor, StartWithTrackers, OpenShops, OpenStables, OpenDyeShop]),
     OptionGroup("Locked Features", [WeaponFusion, LockedFeatures, SheikahRunes, RodItems, AppleItems]),
     OptionGroup("Upgrade Items", [HeartContainers, ComboUpgrades, SpecialGaugeUpgrades, EnhancedAbilities,
-                                  WeaponCapacityUpgrades, SealSlotUpgrades, WeaponItems, QuestRewardItems]),
+                                  WeaponCapacityUpgrades, SealSlotUpgrades, WeaponItems, QuestRewardItems,
+                                  XpBoosts, XpBoostPercent]),
     OptionGroup("Filler and Mission Rewards", [FillerWeights, LocalFiller, MissionRewards]),
-    OptionGroup("Hints and Help", [HintMissionUnlocks, HintHeroes, HintRunes, MissionHintEvery, StuckRescueMinutes, GoalBanner, FrameRate,
+    OptionGroup("Hints and Help", [HintMissionUnlocks, HintHeroes, HintRunes, MissionHintEvery, StuckRescueMinutes, GoalBanner, ItemNotices, FrameRate,
                                    FeaturedChallenge]),
+    OptionGroup("Enemies and Allies", [EnemyRandomizer, MixEnemyTiers, KeepFinalBoss, KeepLabGuardian, AllyRandomizer,
+                                         ShuffleDialogue]),
     OptionGroup("Multiworld Pacing", [SteadyRewards, StoryPacing]),
 ]
 

@@ -81,7 +81,7 @@ class ChallengesOnlyTests(WorldTestBase):
         self.assertEqual(w.mission_order, [MISSIONS[0].name])
         self.assertEqual(w.dlc_story, [])
         self.assertEqual(set(w.challenge_open_at), set(w.active_challenges))  # every challenge by the random order
-        self.assertEqual(w.options.goal_challenges.value, 25)  # the default (0 would mean 50 here)
+        self.assertEqual(w.options.goal_challenges.value, 50)  # the default (0 also means 50 here)
         self.assertFalse(w.options.final_mission_goal)
 
     def test_client_hides_story_and_quests(self) -> None:
@@ -229,8 +229,12 @@ class TestRelicNodesAndTheGoal(WorldTestBase):
         self.assertNotIn("Lab: The Relic of Legend", names)
         self.assertNotIn("Progressive Relic Trial", [item.name for item in self.multiworld.itempool])
         session = Session(json.loads(json.dumps(self.multiworld.worlds[self.player].fill_slot_data())))
-        from ..data_lab import RELIC_BYTE
-        self.assertNotIn(RELIC_BYTE, session.lab_values())
+        from ..data_lab import LAB_BY_NAME, RELIC_BYTE, RELIC_NODES
+        # (user, 2026-12-05: "those two should come in the game pre-cleared": done, with the trial qualified)
+        self.assertTrue(session.relics_precleared())
+        self.assertEqual(session.lab_values()[RELIC_BYTE], 2)
+        held = session.lab_held()
+        self.assertTrue(all(held[LAB_BY_NAME[n].index] for n in RELIC_NODES))
 
 
 class TestLabChecks(WorldTestBase):

@@ -82,6 +82,17 @@ save you, and leaving or restarting the mission ends it. Close the emulator with
 Start the game once in the other emulator, close it, and type `/sync_saves`. After that the client keeps both copies
 of your seed's save the same whenever no game is running.
 
+**Enemies or allies look the same as in the normal game.**
+Type `/enemies`: it shows what the seed uses (enemy_randomizer and ally_randomizer are fixed by the YAML). If it says
+the game mod in the running game is older, close the emulator with the client open (the client updates the mod) and
+start the game again. The change is set while you are on the world map, for the mission under the cursor, so start
+missions from the map with the client connected. Units a mission needs where they are (escort targets, objective
+units) and your own party never change. Before 0.9.95, challenges and Expansion Pass missions mostly stayed vanilla.
+
+**The Tracker tab shows a pin on the wrong level, or no map.**
+Stages with more than one level have level buttons above the map; "All levels" shows every pin. Please report a pin
+that sits on the wrong level (mission and check name), as for Road to the Ancient Lab's light seed in 0.9.95.
+
 **Something went wrong in game.**
 Quit without saving, or restore a copy from `%USERPROFILE%\AoC_Archipelago\backups` (the client backs up every save it
 replaces).

@@ -31,18 +31,19 @@ from .data import (
     RUNES,
     WEAPONS,
 )
-from .data_challenges import (CALAMITY, CHALLENGE_BY_NAME, CHALLENGE_QUEST_PREREQS, CHALLENGES, CHAMPIONS,
+from .data_challenges import (BEAST_BATTLES, CALAMITY, CHALLENGE_BY_NAME, CHALLENGE_QUEST_PREREQS, CHALLENGES, CHAMPIONS,
                               DLC_STORY_MISSIONS)
 from .data_quests import QUEST_BY_NAME, QUESTS, UNUSED_QUESTS
 from .data_quest_unlocks import GAME_QUEST_PREREQS
-from .data_lab import FUTURE_OF_HYRULE, LAB_ITEM_COPIES, LAB_MISSION_CONDITION, LAB_NODES, LAB_WEAPON_ITEMS
+from .data_lab import (FUTURE_OF_HYRULE, LAB_ITEM_COPIES, LAB_MISSION_CONDITION, LAB_NODES, LAB_WEAPON_CONDITION,
+                       LAB_WEAPON_ITEMS)
 from .data_rewards import (MASTER_CHEF_ITEM, MASTER_CHEF_QUEST, ROYAL_GIFTS, RESEARCH_REWARDS, ALL_GROUPS, SPLIT_INTO, DYE_SHOP_QUEST, FEATURE_CHALLENGES, OPEN_SERVICE_QUESTS, REWARD_GROUPS, canonical,
                            reward_quest_count)
 from .data_chests import DLC_CHESTS, chest_location
 from . import data_progress as progress
 from .data_save import BASIC_WEAPONS
 from .options import (
-    AgeOfCalamityOptions, ChallengeUnlockOrder, FirstMission, GameMode, QuestUnlockOrder, Goal, MissionOrder, MissionRewards, MissionUnlocks, SheikahRunes, SideContent, SideUnlocks, StoryParty, option_groups,
+    AgeOfCalamityOptions, ChallengeUnlockOrder, EnemyRandomizer, FirstMission, GameMode, QuestUnlockOrder, Goal, MissionOrder, MissionRewards, MissionUnlocks, SheikahRunes, SideContent, SideUnlocks, StoryParty, option_groups,
     WeaponCheckLogic, presets,
 )
 
@@ -200,8 +201,18 @@ class AgeOfCalamityWorld(World):
         """Universal Tracker: the seed's own option values (slot_data "ut_options", 0.9.73+)."""
         for name, value in (self.ut_data or {}).get("ut_options", {}).items():
             current = getattr(self.options, name, None)
-            if current is not None:
-                setattr(self.options, name, type(current).from_any(value))
+            if current is None:
+                continue
+            kind = type(current)
+            try:
+                setattr(self.options, name, kind.from_any(value))
+            except Exception:
+                # A seed from an older version may hold a value this version no longer accepts (0.9.9x seeds sent
+                # goal_side_missions 0, now range_start 1): clamp numbers into range, else keep the default, so
+                # the tracker still rebuilds the seed's logic.
+                lo, hi = getattr(kind, "range_start", None), getattr(kind, "range_end", None)
+                if lo is not None and isinstance(value, (int, float)) and not isinstance(value, bool):
+                    setattr(self.options, name, kind(min(max(int(value), lo), hi)))
 
     def generate_early(self) -> None:
         passthrough = getattr(self.multiworld, "re_gen_passthrough", None) or {}
@@ -221,19 +232,38 @@ class AgeOfCalamityWorld(World):
                                                           ("Chests", options.chest_checks)) if on}
         dlc = bool(options.include_dlc)
         self.characters = list(ALL_CHARACTERS if dlc else BASE_CHARACTERS)
-        if options.goal_all_heroes and options.goal == Goal.option_story:
-            options.goal.value = Goal.option_story_and_all_characters
+        # max_heroes (user, 2026-12-03): Link plus random heroes up to the cap; the rest leave the seed (their items,
+        # upgrades, level checks, weapons, and the challenges / quests that need them).
         self.game_mode = options.game_mode.value
         if options.goal_hope_of_all_hyrule and self.game_mode == GameMode.option_challenges_only:
             # (Challenges Only keeps every map quest closed, so the map can never reach 100%.)
             logging.warning("%s: goal_hope_of_all_hyrule can't be reached in challenges_only: turned off.", self.player_name)
             options.goal_hope_of_all_hyrule.value = 0
+        cap = options.max_heroes.value
+        if cap < len(self.characters) and options.goal_hope_of_all_hyrule:
+            # (user, 2026-12-03: the 100% map needs every challenge, some only left-out heroes can play: keep them all)
+            logging.warning("%s: goal_hope_of_all_hyrule needs every hero: max_heroes %d ignored.", self.player_name, cap)
+        elif cap < len(self.characters):
+            others = [c for c in self.characters if c != "Link"]
+            keep = set(self.random.sample(others, cap - 1))
+            self.characters = [c for c in self.characters if c == "Link" or c in keep]
+        if ut and "all_characters" in ut:
+            self.characters = list(ut["all_characters"])
+        self.excluded_heroes = [c for c in (ALL_CHARACTERS if dlc else BASE_CHARACTERS) if c not in self.characters]
+        if self.excluded_heroes and options.story_party == StoryParty.option_vanilla:
+            logging.warning("%s: story_party vanilla can't force heroes the seed leaves out (max_heroes): using free.",
+                            self.player_name)
+            options.story_party.value = StoryParty.option_free
+        if options.goal_all_heroes and options.goal == Goal.option_story:
+            options.goal.value = Goal.option_story_and_all_characters
         self._apply_game_mode()
 
         pool = sorted(c for c in options.starting_character_pool.value if c in self.characters)
         count = options.starting_character_count.value
-        if not pool:
-            raise OptionError(f"{self.player_name}: starting_character_pool has no usable characters.")
+        if not pool:  # (empty pool, or max_heroes / include_dlc left out all of it: start from the seed's heroes -
+            # user 2026-12-04: an error here stopped the whole multiworld)
+            logging.warning("%s: no starting_character_pool hero is in the seed: any of its heroes.", self.player_name)
+            pool = sorted(self.characters)
         if count > len(pool):
             logging.warning("%s: only %d starting characters are available, not %d.", self.player_name, len(pool), count)
             count = len(pool)
@@ -364,6 +394,12 @@ class AgeOfCalamityWorld(World):
             self.active_challenges = [c.name for c in CHALLENGES if (dlc or not c.is_ex) and c.name not in SIGHTING_ALERTS]
         else:
             self.active_challenges = list(BOSS_CHALLENGES) if boss_goal else []
+        if self.excluded_heroes:  # challenges that need a left-out hero (or are a left-out Champion's Divine Beast)
+            gone = set(self.excluded_heroes)  # (the Expansion Pass story stays: it is a story chain, played like the
+            self.active_challenges = [c for c in self.active_challenges  # story - story_party swaps or lends)
+                                      if c in DLC_STORY_MISSIONS
+                                      or not gone & set(CHALLENGE_BY_NAME[c].required_characters)
+                                      and not any(c in BEAST_BATTLES.get(h, ()) for h in gone)]
         active = set(self.active_challenges)
         # Heroes gate any active challenge whose party the game fixes (e.g. boss challenges), so they must be progression.
         self.characters_matter |= any(CHALLENGE_BY_NAME[c].required_characters for c in self.active_challenges)
@@ -471,6 +507,11 @@ class AgeOfCalamityWorld(World):
             self.checked_lab = [n.name for n in LAB_NODES if n.name not in LAB_MISSION_CONDITION
                                 or LAB_MISSION_CONDITION[n.name] in self.active_challenges
                                 or (LAB_MISSION_CONDITION[n.name] == FUTURE_OF_HYRULE and not o.final_mission_goal)]
+            if self.excluded_heroes:  # (max_heroes) nodes tied to a left-out hero: their weapon research, their ally node
+                self.checked_lab = [n for n in self.checked_lab
+                                    if LAB_WEAPON_CONDITION.get(n, ("",))[0] not in self.excluded_heroes
+                                    and not (n == "The Battle-Tested Guardian"
+                                             and "Battle-Tested Guardian" in self.excluded_heroes)]
             self.lab_items = {item: copies for item, copies in LAB_ITEM_COPIES.items()
                               if any(n.item == item and n.name in self.checked_lab for n in LAB_NODES)}
             self.forced_items += list(LAB_WEAPON_ITEMS)
@@ -551,7 +592,8 @@ class AgeOfCalamityWorld(World):
         self._pick_progress_checks(ut)
         if self.checked_weapon_levels and self.options.weapon_fusion:
             self.reward_progression.add("Weapon Fusion")  # weapon levels need the Smithy (fusion)
-        self.active_weapons = [w.name for w in WEAPONS if dlc or not w.dlc]
+        self.active_weapons = [w.name for w in WEAPONS if (dlc or not w.dlc)
+                               and (not w.character or w.character in self.characters)]
         # A hero's basic weapon is no check: a new game already hands several out, and the client gives the rest.
         self.checked_weapons = [w for w in self.active_weapons if w not in BASIC_WEAPONS
                                 and f"Weapon: {w}" not in self.forced_items] if "Weapons" in side else []
@@ -892,9 +934,12 @@ class AgeOfCalamityWorld(World):
             source = progress.ENEMIES[enemy][2]
             return source in progress.SOURCE_GATES or source in self.active_challenges or enemy in progress.ALSO_IN_STORY
 
+        # With enemies shuffled or randomized, an enemy type isn't where the game puts it: its defeat counts and its
+        # parts (monster drops) can't be counted on, so those checks are left out (2026-12-03).
+        enemies_moved = o.enemy_randomizer.value != EnemyRandomizer.option_vanilla
         if o.material_checks:
             for name, (_, rarity, gate) in progress.MATERIALS.items():
-                if gate[0] == "enemy" and not met(gate[1]):
+                if gate[0] == "enemy" and (enemies_moved or not met(gate[1])):
                     continue
                 if gate[0] == "missions" and self.game_mode == GameMode.option_challenges_only:
                     continue  # story mission rewards: no story in Challenges Only
@@ -902,7 +947,7 @@ class AgeOfCalamityWorld(World):
                     self.checked_gathered.append((name, t))
                     self.gather_counts[progress.gathered_location(name, t)] = progress.scaled(
                         progress.RARITY_THRESHOLDS[rarity][t - 1], o.material_scale.value)
-        if o.enemy_defeat_checks:
+        if o.enemy_defeat_checks and not enemies_moved:
             for enemy, (_, counts, _) in progress.ENEMIES.items():
                 if not met(enemy):
                     continue
@@ -999,6 +1044,7 @@ class AgeOfCalamityWorld(World):
         option_names = [
             "side_content", "side_check_density", "include_dlc", "mission_order", "mission_unlocks", "side_missions_per_unlock", "story_pacing", "story_party", "goal", "minimum_character_level", "challenge_logic",
             "weapon_check_logic", "death_link", "combo_upgrades", "sheikah_runes", "rod_items", "apple_items",
+            "xp_boost_percent",
         ]
         data = self.options.as_dict(*option_names)
         data["side_content"] = sorted(data["side_content"])
@@ -1011,6 +1057,13 @@ class AgeOfCalamityWorld(World):
         data["pre_granted"] = dict(getattr(self, "pre_granted", {}))
         data["hero_level_cap"] = int(bool(self.options.hero_level_cap))
         data["goal_banner"] = int(bool(self.options.goal_banner))
+        data["shuffle_dialogue"] = int(bool(self.options.shuffle_dialogue))  # 0.9.95
+        data["enemy_randomizer"] = int(self.options.enemy_randomizer.value)  # 0.9.95: 0 vanilla, 1 shuffled, 2 randomized
+        data["ally_randomizer"] = int(self.options.ally_randomizer.value)  # 0.9.95
+        data["mix_enemy_tiers"] = int(bool(self.options.mix_enemy_tiers))  # 0.9.95: elites and bosses mix
+        data["keep_final_boss"] = int(bool(self.options.keep_final_boss))  # 0.9.95
+        data["keep_lab_guardian"] = int(bool(self.options.keep_lab_guardian))  # 0.9.95
+        data["item_notices"] = ("in_game", "overlay")[self.options.item_notices.value]  # 0.9.95
         data["frame_rate"] = ("60", "30", "off", "120", "unlimited")[self.options.frame_rate.value]  # 0.9.89+ (client/framerate.py)
         data["mission_rewards"] = self.mission_reward_plan()
         return {

@@ -160,6 +160,87 @@ XP per level and hearts per level come from the game's own table (LinkData2 `007
   (ints at [x19+0xb4], [x19+0xb8]) * speed (float param at +0x1e0 of the map parameter table), once per drawn frame,
   then 0xbf2790 clamps it and places the info panel; the result lands in [P+0x5A8]+0x120 / +0x128.
 - The game mod scales that speed by frame step / 2 (cave chain from 0x1B41A64), so the scroll follows real time.
+- Where each mission sits [Eden, 2026-12-04]: writing a position to [P+0x5A8]+0x120 (x, y floats, twice) jumps the
+  cursor; map_selection then names the icon under it. A sweep over -1800..1800 in steps of 50
+  (tools/selftest/cursor_sweep.py) found 174 story/challenge icons: tools/selftest/world_map_cursor.json
+  ("kind:id" -> x, y, cells). Missed by the 50 step: story records 3, 8, 13, 14, 22, 23 (use a challenge on the same
+  stage, or sweep finer). The Expansion Pass story missions (300..307) show as kind 2 like the base story.
+
+### Mission pause map and the player position [confirmed on Eden, 2026-12-04]
+- The pause menu's map (right panel, "Allies" page) draws the whole stage north-up: pixel = s * (x, z) + t, the same
+  scale for x and z, x to the right and z down, no rotation. Fitted from the player arrow at 5-12 positions per stage:
+  residuals under 1 pixel (stage 2: s = 0.006484 px per unit in a 1603 x 1039 Eden window, stage 1: 0.004821; each
+  stage has its own scale, so the stage fills the panel). The floor is flat light grey with a lighter rim, a fainter
+  darker grey marks a second layer (ledges, other levels); gates, camps and units are drawn on top.
+- Player position: the player actor (first qword = vtable main+0x2641078) holds (x, feet y, z) at +0x780
+  (tools/RESEARCH.md). Teleport: one write, or slow steps, get pulled back at walls (a swept move from the last
+  position); writing the target about 30 times a second for a second sticks (tools/selftest/mapfit.py teleport).
+  Mission gates still box the start area in some missions (Road to the Ancient Lab), so not every spot is reachable.
+- Expansion Pass units in the scenario unit tables (LinkData2 entry 689 + 8 * mission index; 2026-12-05, from the
+  dump): pool units used only by records 300+ = data_enemies.DLC_ONLY (Meteo Wizzrobe, Blizzrobe, Thunder Wizzrobe,
+  several Moblin/Bokoblin/Keese variants, DLC units #310-#314, Mutated Ganon, an Astor variant). The "DLC unit #3xx"
+  name rows 306-309 (units 138-140, 279) are also used by base missions. Unnamed units seen only in DLC missions:
+  990 (4000 HP, enemy side, EX Alerts 323-330), 535 (300 HP), 991 (1 HP), 31 (300 HP, ally).
+- Party positions [confirmed on Eden 2026-12-05: All Hyrule, United with 4 heroes; Road to the Ancient Lab]:
+  [main+0x2B63708 (BATTLE)]+0x2620 is a table of 0x160-byte unit records; its first entries are the party slots in
+  order (slot 1 first). Each record: +0x0 (x, y, z) now (y about 75 above the feet), +0x10 the previous frame's,
+  +0x20 facing angle in radians = atan2(dx, dz) (0 = down the map, +z; +pi/2 = right, +x), +0x30 u32 = party slot.
+  AI-controlled heroes update live too. +0x34 is NOT a hero id (Terrako read 213).
+  The first table entry is slot 1, not the hero you control (the earlier "+0x2620 = controlled hero" reading only
+  held while you played slot 1; the tracker drew only slot 1).
+  Character records: the controlled hero's is [BATTLE]+0x8; the party's records are 0x6D0 apart, in slot order.
+  +0x0 u32 = party slot, +0x4 = hero id + 1 (Link 1, Zelda 2, King Rhoam 3, Terrako 17; 0 = empty slot). So the
+  controlled slot = (controlled record)+0x0, and slot n's record = controlled - (me - n) * 0x6D0.
+  Game arrow colours per party slot (minimap, pause map, party screen; sampled): slot 1 yellow (254,254,7), slot 2
+  light blue (0,254,254), slot 3 green (0,254,4), slot 4 lilac (218,167,254). The hero you control is drawn bigger.
+  Dead ends: the player-class actors (vtable main+0x2641078) are rebuilt on hero switch and are not one per party
+  member; their +0xB58 is not a hero id. The pool class main+0x263FC80 holds allies and enemies.
+- Map levels: a stage's minimap set has one floor layer per level; each draws the whole stage with its own level's
+  areas bright (max channel >= 110) and the rest dark (70-100). Some sets also carry mission-phase variants of a
+  level (one bright area mostly inside another); those are one level. Stages with 2-4 levels: 2, 13, 17, 18, 23, 28,
+  32, 33 (tools/minimap/tex2poly.py). A level that is mostly dark with a small bright part fails extract.py's
+  mean-colour floor test: The Future of Hyrule (stage 28) layer 1 is the castle interior level (4 levels: castle
+  interior, lower grounds, upper grounds, the final arena); match.floor_candidates also takes any same-size layer
+  that overlaps the first floor and has bright floor.
+- Two-part story missions (Mipha, Daruk, Freeing Korok Forest, Destroy the Yiga Clan!, Water and Fire, Air and
+  Lightning, Relentless as a Waterfall, Each Step Like Thunder) ask Full Mission / Regular Battle / Divine Beast (or
+  second) Battle when you embark; all of a mission's Korok seeds and chests are on one of its two stages
+  (tools/rune_audit/build_research.py STORY).
+- Tracker tab drawings (data_maps.py): tools/selftest/mapcapture.py (enter, teleport to each Korok/chest spot, shoot
+  the pause map, fit, exit), maptrace.py (the map = pixels that stay the same across shots with different
+  backgrounds; light/dark grey -> polygons in game units), tools/rune_audit/make_map_outlines.py. Screenshots stay
+  in the local _maps folder; only our traced outlines ship.
+  Superseded the same night by the game's own minimap textures (next section); the screenshots are now only used to
+  match each stage to its texture and place it.
+- Eden key clash: keys posted with PostMessage reach Eden's menu bar too, so the letters of its menus open them
+  (M = minus -> Multiplayer, H = right stick right -> Help, also E, V, T, F). Focusing Eden with an Alt tap arms the
+  menu bar as well. Safe path (tools/selftest/safekeys.py): close popups, focus, Escape, click the game picture, then
+  press the key for real.
+
+### Mission minimap textures in the ROMFS [confirmed, 2026-12-04]
+- Asset index: ROMFS asset/NAME.rdb ("_DRK0000" header, then "IDRK0000" entries). Entry: u64 entry size at +0x08,
+  u64 location-string size +0x10, u64 decompressed size +0x18, u32 parameter count +0x20, u32 file KTID +0x24, u32
+  type KTID +0x28, u32 flags +0x2C, parameters, then the location string at the entry's end: "OFFSET@SIZE" (hex) in
+  NAME.rdb.bin, "OFFSET@SIZE#N" in NAME.rdb.binN, "OFFSET@SIZE#N&M" in a DLC dump's NAME.rdb.binN_M (Pulse of the
+  Ancients: ScreenLayout.rdb.bin2_0, Guardian of Remembrance: bin3_0; two "#1&0" entries are in neither dump).
+  Entries are 4-byte aligned. At the location sits the same IDRK record; its content follows the header as u32
+  size-prefixed zlib chunks (stored as-is when the sizes match). asset/data/0xKTID.file are sound banks (KTSR).
+- Textures: type KTID 0xafbec60c = G1T ("GT1G0600": u32 size, table offset, count; per texture byte 0 mips << 4,
+  byte 1 format (0x59 BC1, 0x5B BC3), byte 2 log2 height << 4 | log2 width, 8-byte header plus an extension whose
+  first u32 is its size). On Switch these are stored LINEAR here, not block-linear swizzled.
+- ScreenLayout.rdb holds the mission minimaps: one G1T per stage with floor layers (brownish grey ~(135, 126, 110),
+  upper levels darker) and a black low-res shadow layer, in either order; two-part missions add their Divine Beast
+  arena as extra layers drawn elsewhere. 206 such sets incl. DLC (challenge variants share stages).
+- Placement: every stage uses texture px = world (x, z) / 100 + origin (scale 0.0100 +- 0.0001 on all 11 stages fitted
+  from pause shots); origins are around -120..-322 px. The pause panel draws the texture with its top-left corner at
+  (1017.7, 292.1) in a 1603 x 1039 Eden window, scaled per stage.
+- Tools (tools/minimap): rdb.py, g1t.py, extract.py (sets to _maps/assets/tex, local only), match.py (stage <-> set
+  from pause shots), origins.py (origin from the player arrow, or dots/spots), spotfit.py (set + origin from the
+  Korok/chest spots alone: right answer = spots on the floor and a shifted origin clearly worse), tex2poly.py (our
+  outline polygons in game units, all levels merged) -> tools/rune_audit/make_map_outlines.py -> data_maps.py.
+  Only the outline points ship; no texture pixels.
+- The recorded "player" in stages 17 and 27 was not the player (the teleports never moved it): mapfit.player()'s
+  vtable scan can pick another actor; check that teleports move it before trusting arrow rows.
 
 ### Elemental rods [confirmed on Eden, 2026-11-19]
 - Item palette (hold L in a mission): Y Fire Rod, X Ice Rod, A Lightning Rod, B baked apple.
@@ -308,6 +389,16 @@ for zlib headers misses them). Entry numbers below are LinkInfo2 indices.
 **Mission order in per-mission tables:** story records 1-28, then challenges 100-266 without the six records whose stage
 byte is 0 (193, 194, 235, 239, 243, 248), then 300-307, 320-330, 350-374: 233 in all. Stage id = byte +59 of the mission
 parameter table (400 rows x 104).
+**Scenario slots are not the mission order** [confirmed 2026-12-05]: LinkData2 holds 235 scenarios (689 + 8 * slot).
+Slots 0-27 are the story missions; slots 28 and 29 are two extras no record uses (4 Bokoblins and 3 Moblins; empty);
+from slot 30 on, mission index m is slot m + 2 (tools/enemy_rando/units.slot). Seen in game: vanilla EX Searching
+Hyrule Forest has Revali, Teba, Tulin, Rito Captains and Stalkoblins = slot 194 (index 192 held a Mipha/Sidon mission).
+Checked by content: slot 30 Hestu + every captain = Forest Dance Festival, 62-65 Zora/Goron/Rito/Gerudo troops = the
+Daily Drills, 116 Maz Koshia = Trial of the Ancients, 122 Molduga = Molduga Sighting, 188-190 Astor / Harbinger Ganon /
+Calamity Ganon = the three Versus challenges; Fleeing the Weather's toppling trees (its "Use Remote Bombs to topple
+trees" message) only show up with this order. Tables read before 2026-12-05 by index (enemy randomizer, gimmick states)
+were two missions off for every challenge and EX mission. The Expansion Pass ships no LinkData of its own (its ROMFS
+DLCDATA.dat is 4 bytes; its asset/*.rdb.binN_0 are models, layouts, textures): all its scenarios are in the base file.
 
 **Texts.** Objectives 0x94a094 (300 rows, stride 12), messages 0x9dcb94 (2000 rows, stride 16). Per mission, 20 objective
 rows (6 u16: objective id, name ids; 299 = none) and 128 message rows (99 = none). Name ids: 300+ = places (0x83f714),
@@ -337,6 +428,9 @@ monster lookout + skull chest, **58 rock over a Korok** (collectible number = Ko
 stage (challenge record from 401), u16 angle, 2 grid bytes, kind, level, u16 in use. Kinds: 2 crate, 10 stump, 11
 pinwheel, 12 flower, 13 still balloon, 14 light, **15 moving target (Stasis)**, **0 under a bomb rock**. The in-use
 column equals the seed slots found live, for all 20 missions.
+Balloons (kind 13): the user saw some need Link's arrows; published guides say the balloon dodges hits and Stasis
+stops it first, and arrows alone set a moving target spinning. Logic: kind 13 = Link or Stasis, kind 15 = Stasis
+[user report + guides; not tested per seed].
 **Chests** (0x7f9314, 10 rows per block x 16): weapon id, amount, stage, slot, map square, item, **u16 +12 = buried
 (Magnesis)**, set on 11 chests: exactly those the Zelda Dungeon wiki lists as Magnesis. Contents match that wiki's list in
 order for every block, so the wiki's order is the slot order.
@@ -409,6 +503,93 @@ position. Dead ends: the 360-byte tables at 0x69ba14 (attack data), the 0x17c ta
 for Koroks (only the rock ones are placed there), ALGB (AI graphs), the guides' mission texts for forced obstacles (Revali's
 rocks are in no text, wiki objective list or message).
 
+### Mid-mission character lines in memory [Eden, 2026-11-28]
+- Root object [main+0x2780A38]: +0x10/+0x18 = vector of line-table holders (index 0x4E = the 1602-row chatter table,
+  0x4F, 0x50 the next); +0x340/+0x348/+0x350 the three chatter holders directly; [+0x58] -> +8/+0x10 vector of the
+  mission's own tables (index = mission part, [x+0x24]), +0x110 the current one. Holder +0x30 = first row (header 16
+  bytes before), +0x38 = row count. Rows: u32 text offset (from the row), f32 display time, u32 speaker (byte 0 voice id,
+  byte 1 box style, byte 2 clip; see "Who says a line"). The client's dialogue shuffle (client/text_mod.py, live_hook.dialogue_tables) rewrites the
+  loaded tables; reloads (a new mission, a restart) bring the game's own text back, so it re-checks each second.
+- Who shows a line (read watch on the holders' +0x30, GDB stub): every pop-up, scripted or chatter, is a command of
+  the mission script VM (one huge function around text 0x6EE000-0x703800): talk lines at 0x6F9024 (script stream x19,
+  20-byte commands, row at [x19+8]), chatter picks at 0x6FF538 / 0x7049F4 (random row via 0x706CD0). The box itself
+  then reads the line at 0xF8C7FC (UI message object: +0x20 kind 7 = mission table, 8+ = chatter tables 0x4E.., +0x1C
+  row).
+- The show-line function is text 0x706160 (x0 = the talk box, w1..w6 type, args, row in w5, w7 = table kind 7 mission /
+  8-10 chatter). It copies the text into the box (strcpy to +0x1D) and sets +0 = 1. The talk box is
+  [[main+0x2780A80] + 0x28] + 0x12C670 (the battle flow object's +0x28). Writing our own text at +0x1D and +0 = 1 shows
+  it in the game's own pop-up, with the last line's speaker and portrait; the game sets +0 back to 0 once shown
+  [confirmed in a mission, 2026-11-28]. Nothing reads +0 while it stays 0 (the box is only taken between lines, so a
+  notice may wait a moment). The client's item notices use this (live_hook.show_line, /popups).
+- Who says a line [found 2026-12-05 on Eden; read live during play with screenshots of each line]: the talk box is
+  u32 +0 active, +0x4 unit id, +0x8 (script arg, 0 in every line seen), +0xC character number, +0x10 voice id, +0x14
+  clip, +0x18 box style, +0x1C flag byte, +0x1D text, +0x240 row, +0x244 table kind. 0x706160 stores w1 (unit; 0x14
+  becomes 0x33 and 0x402 becomes 0x32, the pairs that speak as one person), w2, w3 (character), w6 (voice), and from
+  the line's row byte 10 (clip, 1..63) and byte 9 (style, 1..5) into +0x4..+0x18. The box is shown by text 0x718894
+  (x23 = box - 0x2e0): it reads the unit's row of the unit parameter table ([[[main+0x2780A50]+0x10][2]+8]: +0x10
+  count 1101, +8 = array of 0x8C-byte rows; row +0x8 u16 = the character number, row +0x36 u16 = the name id that
+  0xF8BFA0 looks up in text-list entry 0xEE, 20-byte rows, +4 = portrait), passes name, style, text, row and kind to the
+  UI (0xF8BFA0), then calls 0xA85F40(voice, clip), which builds "PV%03d_%02d%s" (the face/voice clip). So unit picks
+  name and portrait, voice + clip the voice. Seen: Kohga unit 15 / character 15 / voice 18, Purah 50 / 30 / 50, Impa
+  8 / 8 / 8, Zelda 2 / 2 / 2 (heroes: unit = hero slot + 1). A line table row's speaker u32 is voice | style << 8 |
+  clip << 16 (byte 0 is the voice, not the unit: the heroes' voices match their slot + 1 up to Hestu 13 and the Great
+  Fairies 14 (four fairy voices 14..17), then Kohga 18, Maz Koshia 19, Purah 20 / 50, Robbie 21 / 51, Sooga 22 / 61,
+  Terrako 40 (voice 1 = Terrako's lines to Link), awakened Zelda 48, Astor 60, soldiers 70..75 by race). The client's
+  /notice_speaker writes all five speaker fields with the clip and style of one of that character's own lines
+  (live_hook.SPEAKERS, speaker_fields). Confirmed in game for all 19 speakers (portrait and name as written, the
+  last-speaker mode untouched) [Eden, 2026-12-05]. In a Divine Beast mission the controlled character's +0x4 is 33
+  (Vah Naboris), not a hero slot.
+- Enemy randomizer [confirmed on Eden, 2026-11-28]: a mission's unit table (scenario part 0, 120 rows x 13 i32) is
+  converted at load into 0xB0-byte unit records by two loops (text 0x6dba58: x22 record, x23 raw row, w19 = 0x78..1;
+  0x75f8cc: x20, x21, w25), both calling 0x712ae0, which copies raw +0x24 (u32 unit id = row of the unit parameter
+  table, LinkData2 entry 7510) and +0x28 (u32 class: the squad / model template; it decides what you see: Silver
+  Bokoblin 18, Silver Lizalfos 38, Bokoblin 2; elites mostly 1) into the record. The load consumes the records in
+  the same frame, so rewriting them from outside never shows. The game mod hooks both loops: a cave rewrites the raw
+  row's unit id and class from a 120 x 8-byte table (u32 expected id | new id << 16, u32 class) at module 0x263D240,
+  the page padding after .rodata (never referenced; read-only on the host, so the client VirtualProtectEx's the page
+  before writing). Swapping only the unit id changed the records but not the spawns; id + class turned Silver
+  Bokoblins into Silver Lizalfos, and a randomized table mixed the first group (Lizalfos, Yiga, Bokoblins) without a
+  crash. Unit parameters (7510, 1101 x 100 bytes): col 0 HP, col 2 weak-point gauge (0 = can't be locked onto), col
+  30 = row of the character-type name table (entry 4052; 300+ = DLC names not in the base data). The scenario's c0
+  is the side (0 ally, 1 enemy, -1 reinforcement). Tiers and pools: tools/enemy_rando/make_data.py ->
+  data_enemies.py.
+- Enemy squads [confirmed on Eden, 2026-11-29]: a unit row is a leader (+0x24 unit id) and a squad: its class
+  (+0x28) is a squad template, [[main+0x2780A80]+0x80] (0x184-byte entries), whose member unit (+0x18) 0x712c40 copies
+  into the record's escort slots (+0x2c..+0x4c, count from a rank table by the row's +0x2c). Changing only the leader
+  left the old template's escorts (Moblins under an "Electric Guardian"). Regular units' templates hold their own type
+  (Silver Bokoblin squads = class 18); elites mostly use class 1 (Moblin members, usually none spawned). The raw
+  scenario stays cached between loads, so the hook must not change it in place (a swap stuck and the next table no
+  longer matched): the caves copy the row to sp - 0x80, change the copy and pass it as x1. Checked on Urbosa: two loads
+  with different tables, 106 and 90 swapped rows, leader, class and escorts all as written.
+- The talk box on the world map [Eden, 2026-11-28]: it exists there, but writing a line and setting it active shows
+  nothing; it stays active until the next mission, so the client only writes it in battle.
+- World-map notices [confirmed on Eden, 2026-11-29]: text table 0x78 (LinkData2 entry 7352, 201 rows) holds the
+  system messages; row 143 "Memories of hidden battles have been discovered..." is shown by the map scene's update
+  (0xbdd340: UI slot 9 = [[main+0x2780AA8]+0xd8][9], its layout [+0x58]) when the byte [[scene+0x58]+0x68]+0xAAEF
+  is set; the check runs during the map's rebuild (states 2-13), not while idle, so the client sets the byte and
+  runs refresh_map (the menu-close sequence). The game clears the byte, opens its message window over the map (it
+  waits for A; input normal afterwards) and copies the text then. Row 143's string is only 50 bytes, so its offset
+  (u32, forward only) is pointed at row 118's string (229 bytes, an Expansion Pass blurb the eShop screen shows), our
+  text is written there (lines joined "\n[cdb]") and both rows are put back ~1.5 s later. The client batches queued
+  notices (up to 4 lines) into one window (live_hook.show_map_notice / restore_map_notice, ap_client._map_popup_tick).
+  Other system rows found for later: 58 "%s obtained!", 67-70 upgrade notices, 76 "You collected the reward.".
+- Battle Info on the world map [confirmed on Eden, 2026-11-28]: the mission panel's set-mission method (text ~0xde9d80,
+  vtable slot 0x208 of the panel, called from 0xcff0c8) reads the mission's profile state ([profile]+0x876 list, read
+  as +0x756 from its base) and stores state == 3 into the panel flag +0x11d (0xde9e00 `cset w8, eq`, then
+  `strb w8, [x19, #0x11d]`). That flag decides the "Battle Info (X)" prompt (0xde58e4: X glyph or blank) and the X
+  press. Setting only the +0x876 list to 3 shows it; the other three state lists, clear times and the record's score
+  fields don't. The game mod stores 1 there (flags kept, so the cleared-only branch after it and the COMPLETE /
+  INCOMPLETE banner stay vanilla): every mission's Battle Info opens, with its description and an empty record.
+  Not the gate: 0xc88ac0 (the Battle Record pages' "cleared on this difficulty", vtables main+0x26BBB10 /
+  +0x26B66F8, setters 0xe09d60 / 0xe70040); forcing it froze the game on a mission with no record.
+- Text tables in memory: [[main+0x2780A38] + 0x10] is the list of the game's text tables in the current language (each
+  entry a holder, +0x30 the first row), the same tables as on disk: 0x5B = LinkData2 entry 5066 (400 rows by mission
+  record: name, description), 0x5F = entry 3998 (1000 quest rows: name, description, completion text). The world map's
+  quest panel and the challenge / story "Battle Info" read their descriptions from these at display time, so
+  rewriting a description in place (never longer; the game's line breaks are "\n" and following lines start with the
+  [cdb] code) changes what the map shows [confirmed on Eden, 2026-11-28]. The map's hover panels for missions show only
+  the title. The client's real-reward descriptions use this (live_hook.text_table, /map_rewards).
+
 ### The story flag check and the rune mod [confirmed on Eden, 2026-11-14]
 - `isStoryFlagSet(id)` = text `0x757E50` (main NSO, v1.4.1 build E5F275B5...): returns "the flag's linked mission record
   is cleared (profile state 3) OR the flag byte is set". Flag table: param holder `[main+0x2780A38]+0x10` list, entry
@@ -429,6 +610,31 @@ rocks are in no text, wiki objective list or message).
 - Install: the client writes the patch as `<build id>.ips` into Eden `load/01002B00111A2000/AoC Archipelago/exefs/` and
   Ryujinx `mods/contents/01002b00111a2000/AoC Archipelago/exefs/` while no emulator runs (client/rune_mod.py). It
   sees the mod is live by reading text 0xF83D8 (`e00d8052` patched, `c0008052` vanilla).
+
+### Hero XP gains and the XP multiplier [confirmed on Eden, 2026-12-04]
+- Write-watch on Link's live XP (hero row +0x04, copy 0) in Road to the Ancient Lab: every enemy defeat stopped at
+  text 0x6b5ac8 (`str w9, [x8, #8]`: XP = min(old, 9999999) + w0, capped at 9999999; +11 per Bokoblin at Lv25).
+  Only the hero you control got XP from defeats (Impa and Zelda stayed the same).
+- The gain comes from text 0xa568e0 (w0 hero, w1 ?, s0 base XP): it returns s0 x (1 + bonus x levels below the
+  party's level), the catch-up bonus; the caller rounds it up (`fcvtpu`) and adds it. It has exactly two callers:
+  the defeat path (0x6b6908, then 0x6b59ec..0x6b5ac8) and a four-hero loop at 0xf36c78 (add + store at 0xf36cb4,
+  then the level-up check 0x6bdc80), which by its shape is the mission-results XP [read, not yet seen live].
+- Other XP writers call the same level-up check (0x6bdc80) but not 0xa568e0: 0xcf0d48 (XP += 0xa564a0(...), likely
+  the Training Camp), 0xa3da64 and 0x883e24 (XP set to a level's total). These are not multiplied.
+- Game mod (0.9.95): the function's `mov v0.16b, v8.16b` before `ret` (0xa56a74) branches to a cave that multiplies s8
+  by the float at main+0x26A229C (unused data, no reader in the game; the patch sets 1.0 = vanilla). The client
+  writes the seed's multiplier there (1.0 + XP Boosts x step). Live test: multiplier 3.0, each defeat gave +33
+  instead of +11.
+- Weapon XP comes only from fusion. Text 0xa48f10 returns the XP a fusion adds; callers 0xccbc98 (the fusion: add
+  at 0xccbf6c, store into the weapon record +0x0C at 0xccc11c [write-watch: 647 -> 695]) and 0xcce9ec (the preview).
+  Game mod: its single epilogue's `add sp, sp, #0xf0` (0xa49a74) branches to a cave that converts w0 to float,
+  multiplies it by the same slot, rounds up (`fcvtpu`) and returns. Live (same material, base +12): 0x -> +0,
+  3x -> +36, 10x -> +120; the preview showed the multiplied value. (One 1x roll gave +18: the game's random
+  "great success" bonus, x1.5.)
+- Training Camp: 0xcf0d48 is the purchase (XP += 0xa564a0(...) at 0xcf0d60, clamped to 9999999 before and after;
+  0xebf818 is the menu). NOT multiplied: it sells a chosen level (user's call). A test hook right after each call
+  (0xcf0d4c, 0xebf81c) at 3x gave Zelda (Lv12, 43360 XP) +15675 for "Lv 13", partway into Lv13; the menu still
+  showed Lv13 and the normal rupee cost.
 
 ### Frame timing and game speed (the frame-rate part of the game mod) [confirmed on Eden, 2026-11-15]
 - Frame-rate block main+0x26A2280: u32 fps, u32 steps, u32 fps, float cap (vanilla 30, 2, 30, 30.0). The float caps
@@ -525,6 +731,10 @@ rocks are in no text, wiki objective list or message).
     pending].
   - Divine Beast Y / special attacks: state unchanged (0x00200400), clock stops, frame counter runs: game time, fine.
   - Pause menu: state low byte 0x60 (e.g. 0x00200460, 0x60042000 seen as bytes), clock unreadable.
+  - Rendered story cutscene mid-mission [user's run on Eden, 2026-12-03]: flow state 0x0000040C (low byte 0x0C, also
+    listed as the defeat menu's), clock unreadable, gameplay frame counter stopped, render counter ~60/s. The pacer
+    took "no clock in a mission" for the pause menu and paced it at 60 with /fps_cutscenes on: double speed. The menu
+    branch now requires low byte 0x60 (LiveGame.paused); anything else without a clock keeps the game's own 30.
   - Loading / story text screens: state 0x00000C00 / 0x00000D00 with the block at 60,2,34 written by the game.
 - World-map scroll speed MEASURED [2026-11-19, tools/selftest/scrollshot.py: screenshots + phase correlation, forced
   block 30/2/2.0 vs 60/1/1.0, client closed]: holding the stick scrolls linearly, ~510 screenshot px/s at 30 (0.4 s
@@ -572,6 +782,11 @@ rocks are in no text, wiki objective list or message).
 `[0x5A0]+0x65B` is the "Contributions to Hyrule" tutorial-seen flag [confirmed: forcing it to 0 replays the tutorial, and unrelated hand-ins set it]. `+0x65C` is also set by unrelated hand-ins, and `+0x651` sits beside them [guess: same kind]. The client leaves all three alone.
 
 ### Royal Ancient Lab (Expansion Pass) [confirmed live on Eden, 2026-11-04]
+- Tree layout (2026-12-05, Eden): nodes sit on a grid (step 86.7 px zoomed out at 1615x1039, twice that zoomed in);
+  the root Roll Out the Research is left of column 0, columns 0-11, rows 0-9; positions and links in
+  `client/tracker.py` LAB_GRID / LAB_LINKS [read from screen; 12 node names placed by icon only, LAB_UNSURE].
+  A locked node (state 1) shows no panel; after writing 2 to the state list and mirror, the tree shows the new states
+  only once the lab is left and entered again [confirmed]. The left stick moves a free cursor that snaps onto a node.
 - 35 nodes: state list `[0x550]+0x4AE2 + node`, mirror `[0x5A0]+0x3AA5 + node` (1 locked, 2 open, 3 done). Writing 2 opens a node.
 - The lab shows on the map once `[0x5A0]+0x1A0F` is 1 (Road to the Ancient Lab's clear sets it).
 - Node table in memory, rows 0x40 apart (found by node 26's costs 2, 5, 10 at +0x23 and 0xA9 at +0; reloaded whenever the lab opens):

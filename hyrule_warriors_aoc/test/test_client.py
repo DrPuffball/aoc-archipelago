@@ -1026,7 +1026,8 @@ class DifficultyLockTests(WorldTestBase):
         self.assertEqual(self.world.difficulty_levels, 0)
         session = Session(json.loads(json.dumps(self.world.fill_slot_data())))
         self.assertEqual((session.difficulty_lock, session.difficulty_levels), (2, 0))
-        easy, hard = self.world.mission_order[2], self.world.mission_order[3]
+        # (not Hyrule Field: it can sit in any slot since 0.9.90, and then the two notices were one - a flaky test)
+        easy, hard = [m for m in self.world.mission_order if m != "The Battle of Hyrule Field"][1:3]
 
         class Live:
             def cleared_missions(self):

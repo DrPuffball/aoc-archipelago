@@ -54,7 +54,7 @@ most people change:
 - `challenge_unlock_order`, `quest_unlock_order`: randomized (a few open, 2-4 more after each completion) or vanilla.
 - `mission_unlocks`: `items` (default) = each story mission opens with its own item from the multiworld (you start
   with 2, hinted for free); `story_order` = in order. `first_mission` (default any) picks the starting ones.
-- `goal_story_missions`, `goal_challenges`, `goal_quests`, `goal_all_heroes`: what the goal needs (default 20 of the 28 story missions and 25
+- `goal_story_missions`, `goal_challenges`, `goal_quests`, `goal_all_heroes`: what the goal needs (default 20 of the 28 story missions and 50
   challenges). With `final_mission_goal` (on), The Future of Hyrule opens once you have those and clearing it wins.
 - `game_mode`: `standard`, `story_only` (every check on story missions, each clear opens the next) or
   `challenges_only` (every check on challenges; no story missions or map quests).

@@ -139,9 +139,11 @@ class Pacer:
                 else:
                     in_mission = True
                 clock = game.battle_clock() if mode in CAPS and in_mission else None
-                if self.pace_cutscenes and mode in CAPS and in_mission and clock is None:
+                if self.pace_cutscenes and mode in CAPS and in_mission and clock is None and game.paused():
                     # The pause menu (user, 2026-11-18): a mission with no clock and no frame count at all, so there
                     # is nothing to pace by; the game is stopped anyway: keep the gameplay frame rate on screen.
+                    # Only the pause state itself (2026-12-03): rendered cutscenes have no clock either (state 0x0C),
+                    # and taken for the menu they were paced at 60 and played at double speed.
                     self.in_gameplay = False
                     if state != "paced" or now - menu_at > 0.1:  # (the game rewrites the block in menus)
                         # At most 60 here: the menu is cheap to draw, so above that its loop spun far faster than

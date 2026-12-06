@@ -13,10 +13,16 @@ from typing import Any
 
 logger = logging.getLogger("Client")
 
-FPS_CHOICES = (("seed", "YAML"), ("off", "Game's 30"), ("60", "60"), ("120", "120"),
+# (user, 2026-12-05: "there doesn't need to be a yaml button, it can start on whatever the yaml set it to initially":
+# the rows show what is in use, the YAML's value until you pick another; "/<command> seed" still goes back to the YAML)
+FPS_CHOICES = (("off", "Game's 30"), ("60", "60"), ("120", "120"),
                ("unlimited", "Unlimited"))
-BANNER_CHOICES = (("seed", "YAML"), ("on", "On"), ("off", "Off"))
-DEATHLINK_CHOICES = (("seed", "YAML"), ("on", "On"), ("off", "Off"))
+BANNER_CHOICES = (("on", "On"), ("off", "Off"))
+POPUP_CHOICES = (("on", "On"), ("off", "Off"))
+NOTICE_CHOICES = (("in_game", "In game"), ("overlay", "Overlay"))
+SPEAKER_CHOICES = (("last", "Last speaker"), ("random", "Random"), ("hero", "Your hero"))
+ENEMY_CHOICES = (("vanilla", "Vanilla"), ("shuffled", "Shuffled"), ("randomized", "Randomized"))
+DEATHLINK_CHOICES = (("on", "On"), ("off", "Off"))
 RESEARCH_CHOICES = (("on", "On"), ("off", "Off"))
 CUTSCENE_CHOICES = (("off", "Game's 30"), ("on", "Match gameplay"))
 MAP_CHOICES = (("off", "Game's 30"), ("on", "Match gameplay (experimental)"))
@@ -29,6 +35,10 @@ CHOICE_ROWS = (
     ("Frame rate", "fps", "Gameplay", FPS_CHOICES, "fps"),
     ("Frame rate", "fps_cutscenes", "Pause menu", CUTSCENE_CHOICES, "fps_cutscenes"),
     ("Display", "goal_banner", "Goal banner", BANNER_CHOICES, "banner"),
+    ("Display", "dialogue", "Mid-mission dialogue", BANNER_CHOICES, "dialogue"),
+    ("Display", "popups", "Item notices", NOTICE_CHOICES, "popups"),
+    ("Display", "notice_speaker", "Notices said by", SPEAKER_CHOICES, "notice_speaker"),
+    ("Display", "map_rewards", "Real rewards on the map", POPUP_CHOICES, "map_rewards"),
     ("Multiworld", "deathlink", "DeathLink", DEATHLINK_CHOICES, "deathlink"),
     ("Troubleshooting", "research", "Game research", RESEARCH_CHOICES, "research"),
 )
@@ -82,6 +92,29 @@ CHOICE_HELP = {
     "goal_banner": {"seed": "Goal banner: whatever your YAML's goal_banner says.",
                     "on": "Goal banner: show your goal progress at the top of the emulator window on the world map.",
                     "off": "Goal banner: hide it."},
+    "map_rewards": {"on": "Real rewards on the map: quest and challenge descriptions start with what their check "
+                           "holds (whose item it is, too).",
+                    "off": "Map descriptions as in the game."},
+    "popups": {"seed": "Item notices: wherever your YAML's item_notices says (in the game unless set to overlay).",
+               "in_game": "Item notices in the game: items you receive or send (and hints) show in the character "
+                          "pop-up in missions and in the map's own message window on the world map (A closes it).",
+               "overlay": "Item notices over the game window (the client's overlay), as before."},
+    "notice_speaker": {"last": "Item notices in missions are said by whoever spoke last (their portrait and voice).",
+                       "random": "Item notices in missions are said by a random character each time (portrait, name "
+                                 "and voice).",
+                       "hero": "Item notices in missions are said by the hero you control (Terrako speaks for Link; "
+                               "Calamity Ganon and the Guardian keep the last speaker)."},
+    "enemies": {"seed": "Enemies: whatever your YAML's enemy_randomizer says.",
+                "vanilla": "Enemies as in the game.",
+                "shuffled": "Enemies shuffled: every enemy type becomes another type of its tier (regular, elite or "
+                            "boss; elites and bosses together with your YAML's mix_enemy_tiers), the same in every mission. "
+                            "Applies from the next mission you start.",
+                "randomized": "Enemies randomized: every enemy gets its own random type from its tier (regular, elite "
+                              "or boss; elites and bosses together with mix_enemy_tiers). Applies from the next mission you start."},
+    "dialogue": {"seed": "Mid-mission dialogue: whatever your YAML's shuffle_dialogue says.",
+                 "on": "Mid-mission dialogue shuffled: the character lines that pop up in missions are mixed up, so "
+                       "everyone says someone else's lines (objectives stay readable). Takes effect at once.",
+                 "off": "Mid-mission dialogue as in the game."},
     "deathlink": {"seed": "DeathLink: whatever your YAML's death_link says.",
                   "on": "DeathLink on: when a linked player dies you die too (instantly, the normal defeat menu), and "
                         "they do when you fall in a mission. Takes effect at once.",
@@ -149,7 +182,6 @@ def option_state(ctx: Any) -> dict[str, Any]:
     from .settings import load_settings
     settings = load_settings()
     fps_pref = getattr(ctx, "fps_pref", None)
-    banner_pref = getattr(ctx, "banner_pref", None)
     pacer = getattr(ctx, "pacer", None)
     session = getattr(ctx, "session", None)
     try:
@@ -157,13 +189,20 @@ def option_state(ctx: Any) -> dict[str, Any]:
     except Exception:
         banner_active = False
     return {
-        "fps": fps_pref or "seed",
+        "fps": fps_pref or {"30": "off"}.get(getattr(session, "frame_rate", None) or "off",
+                                             getattr(session, "frame_rate", None) or "off"),
         "fps_active": getattr(pacer, "mode", None),
         "fps_cutscenes": "on" if settings.get("fps_cutscenes") else "off",
         "fps_map": "on" if settings.get("fps_map") else "off",
-        "banner": "seed" if banner_pref is None else ("on" if banner_pref else "off"),
+        "banner": "on" if banner_active else "off",
         "banner_active": banner_active,
-        "deathlink": "seed" if getattr(ctx, "deathlink_pref", None) is None else ("on" if ctx.deathlink_pref else "off"),
+        "popups": getattr(ctx, "popups_pref", None) or getattr(session, "item_notices", None) or "in_game",
+        "notice_speaker": getattr(ctx, "speaker_pref", None) or "last",
+        "map_rewards": "off" if getattr(ctx, "map_rewards_pref", None) is False else "on",
+        "dialogue": "on" if _dialogue_active(ctx) else "off",
+        "enemies": getattr(ctx, "enemies_pref", None) or ("vanilla", "shuffled", "randomized")[
+            min(2, max(0, int(getattr(session, "enemy_randomizer", 0) or 0)))],
+        "deathlink": "on" if _deathlink_active(ctx) else "off",
         "deathlink_active": _deathlink_active(ctx),
         "research": "on" if settings.get("research_probe") else "off",
         "research_running": bool(getattr(getattr(ctx, "probe", None), "enabled", False)),
@@ -173,6 +212,13 @@ def option_state(ctx: Any) -> dict[str, Any]:
         "ryujinx_folder": settings.get("ryujinx_folder") or "",
         "eden_folder": settings.get("eden_folder") or "",
     }
+
+
+def _dialogue_active(ctx: Any) -> bool:
+    try:
+        return bool(ctx.dialogue_on())
+    except Exception:
+        return False
 
 
 def _deathlink_active(ctx: Any) -> bool:

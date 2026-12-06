@@ -9,7 +9,7 @@ Hyrule Warriors Age of Calamity:
   include_dlc: true                    # Expansion Pass (both waves); false if you don't have it
   final_mission_goal: true             # The Future of Hyrule opens after the clears below, and clearing it wins
   goal_story_missions: 20              # story clears needed (2-28: 20 base + 8 DLC; more than the seed has = all)
-  goal_challenges: 25                  # challenge clears also needed (0-168)
+  goal_challenges: 50                  # challenge clears also needed (0-168)
   goal_quests: 0                       # quests also needed (0 = none)
   goal_all_heroes: false               # the goal also needs every hero
   goal_hope_of_all_hyrule: false       # the goal also needs The Hope of All Hyrule (100% map)
@@ -55,6 +55,7 @@ Hyrule Warriors Age of Calamity:
   weapon_check_logic: after_story      # after_story | after_character
 
   # --- Heroes ---
+  max_heroes: 21                      # 4-21: Link + random heroes up to this; the rest (their items, checks, weapons, challenges) leave the seed
   starting_character_count: 4          # random starting heroes (1-20)
   # starting_character_pool: [Link, Impa, Zelda]   # default: all 18 base heroes
   minimum_character_level: 1           # heroes are raised to at least this level (1-100)
@@ -83,6 +84,8 @@ Hyrule Warriors Age of Calamity:
   enhanced_abilities: 1                # per hero (0-3)
   weapon_capacity_upgrades: 5          # (0-10)
   seal_slot_upgrades: 2                # (0-2)
+  xp_boosts: 4                         # XP Boost items (0-20): all XP (heroes and weapon fusion) starts at 1x and each raises it; needs the game mod
+  xp_boost_percent: 50                 # how much each XP Boost adds, in % (10-200); defaults reach 3x
   weapon_items: 20                     # weapons shuffled in as items (0-164; lab weapons and royal gifts are always in)
   # quest_reward_items: {...}          # copies of each quest reward item; default = every quest reward
 
@@ -107,6 +110,13 @@ Hyrule Warriors Age of Calamity:
   mission_hint_every: 0                # free hint every N story clears (0 = off)
   stuck_rescue_minutes: 30             # a hint after this many minutes without a new check (0 = off)
   goal_banner: true                    # goal progress banner at the top of the emulator while on the map
+  item_notices: in_game                # item notices: in_game (the game's own pop-ups) or overlay (over the emulator)
+  shuffle_dialogue: false              # just for fun: mid-mission character lines are shuffled
+  enemy_randomizer: shuffled           # vanilla / shuffled (each enemy type -> another of its tier) / randomized (every enemy); fixed for the seed
+  ally_randomizer: vanilla             # the same for your allies (soldiers, captains, story characters; never your party)
+  mix_enemy_tiers: false               # true: elites and bosses (all lock-on enemies) change into each other; the army (no lock-on) stays apart
+  keep_final_boss: true                # Calamity Ganon stays the final boss of The Future of Hyrule when enemies change
+  keep_lab_guardian: true              # the Guardian in Road to the Ancient Lab stays a Guardian when enemies change
   featured_challenge: false            # one random challenge becomes a priority location
 
   # --- Multiworld pacing ---

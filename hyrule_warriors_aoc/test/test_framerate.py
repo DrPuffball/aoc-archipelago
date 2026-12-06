@@ -14,27 +14,28 @@ class FakeGame:
         self.frames, self.gameplay_frames = 0.0, 0
         self.playing = True
         self.cutscene = False
-        self.paused = False  # the pause menu: in the mission, but no clock
+        self.menu = False  # the pause menu: in the mission, but no clock
+        self.rendered = False  # a rendered cutscene (state 0x0C): no clock, gameplay frame counter stopped
         self.story = False  # an in-engine story cutscene: clock stopped, gameplay frame counter stopped too
 
     def _advance(self) -> None:
         now = time.perf_counter()
         n_frames = (now - self.t) * self.fps
         whole = int(self.frames + n_frames) - int(self.frames)
-        if not self.cutscene and not self.story:
+        if not self.cutscene and not self.story and not self.rendered:
             self.clock += whole * self.steps
-        if not self.story:
+        if not self.story and not self.rendered:
             self.gameplay_frames += whole
         self.frames += n_frames
         self.t = now
 
     def battle_clock(self):
         self._advance()
-        return int(self.clock) if self.playing and not self.paused else None
+        return int(self.clock) if self.playing and not self.menu and not self.rendered else None
 
     def frame_count(self):
         self._advance()
-        return None if self.paused else self.gameplay_frames  # (stops in the pause menu / story scenes)
+        return None if self.menu else self.gameplay_frames  # (stops in the pause menu / story scenes)
 
     def render_count(self):
         self._advance()
@@ -48,6 +49,9 @@ class FakeGame:
 
     def in_mission(self):
         return self.playing
+
+    def paused(self):
+        return self.menu
 
     def set_frame_step(self, ticks):
         self.step_float = ticks
@@ -150,7 +154,7 @@ class FrameRateTests(unittest.TestCase):
         pacer.pace_cutscenes = True
         pacer.start()
         time.sleep(0.3)
-        game.paused = True
+        game.menu = True
         time.sleep(0.5)
         self.assertEqual(game.pacing, 60.0)
         pacer.stop()
@@ -161,13 +165,26 @@ class FrameRateTests(unittest.TestCase):
         pacer.pace_cutscenes = True
         pacer.start()
         time.sleep(0.3)
-        game.paused = True  # no clock at all, still in the mission
+        game.menu = True  # no clock at all, still in the mission
         time.sleep(0.5)
         self.assertEqual(game.pacing, 60.0)
         self.assertAlmostEqual(game.step_float, 1.0, delta=0.15)  # 60 frames drawn: one 1/60 s tick each (UI timing)
-        game.paused, game.playing = False, False  # the world map, pace_map off: the game's own 30
+        game.menu, game.playing = False, False  # the world map, pace_map off: the game's own 30
         time.sleep(0.6)
         self.assertIsNone(game.pacing)
+        pacer.stop()
+
+    def test_rendered_cutscene_is_not_the_pause_menu(self) -> None:
+        # (user's run 2026-12-03: a rendered cutscene - state 0x40C, no clock - was paced as the menu: double speed)
+        game = FakeGame(60)
+        pacer = Pacer(lambda: game, "60")
+        pacer.pace_cutscenes = True
+        pacer.start()
+        time.sleep(0.3)
+        self.assertEqual(game.pacing, 60.0)
+        game.rendered = True
+        time.sleep(0.6)
+        self.assertIsNone(game.pacing)  # the game's own 30
         pacer.stop()
 
     def test_reattach_finds_the_game_again(self) -> None:  # (a reload left a stale handle: stuck at 30)

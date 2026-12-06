@@ -45,12 +45,16 @@ are story missions (goal, unlock items), EX challenges and quests are checks, an
 the DLC in your emulator the client warns you, and `/no_dlc` takes it out of the goal and sends its checks.
 
 **Items**
-- Heroes: you start with `starting_character_count` (default 4) random heroes from `starting_character_pool`;
-  the rest arrive as items. `hint_heroes` hints them all from the start.
+- Heroes: you start with `starting_character_count` (default 4) random heroes from `starting_character_pool`
+  (any of the seed's heroes if none of the pool is in the seed, e.g. an empty pool); the rest arrive as items. `hint_heroes` hints them all from the start.
 - Mission unlocks (`mission_unlocks: items`): each story mission opens with its own item; `hint_mission_unlocks`
   hints them all.
 - Upgrades: Heart Containers, Combo Upgrades, Special Gauge Upgrades and Enhanced Abilities per hero, plus
   Progressive Weapon Capacity, Progressive Seal Slot and Weapon Fusion.
+- XP Boost (`xp_boosts`, default 4): all XP is multiplied by one value that starts at 1x (the game's own XP), and
+  each XP Boost raises it by `xp_boost_percent` (default 50%, so the defaults reach 3x). It applies to hero XP from
+  enemy defeats and mission results and to weapon XP from fusion; the Training Camp (it sells a chosen level) and XP
+  gifts are unchanged. It needs the game mod, which the client installs.
 - Quest rewards (`quest_reward_items`, 0 = vanilla). Rewards that only raise a number (hearts, lessons, apple
   capacity...) are progressive items; groups of different rewards (recipes, shops, stables, discounts, Smithy
   upgrades, research quests, dyes, Divine Beast upgrades, EX reward quests) are one item per reward, named after
@@ -67,7 +71,7 @@ the DLC in your emulator the client warns you, and `/no_dlc` takes it out of the
 
 `goal_story_missions` (2-28, default 20; the base game has 20, the DLC adds 8) sets how many story missions the
 goal needs, and `goal_challenges`
-(0-168, default 25) how many challenge missions on top. With `final_mission_goal` (on by default) The Future of Hyrule
+(0-168, default 50) how many challenge missions on top. With `final_mission_goal` (on by default) The Future of Hyrule
 has no unlock item: it opens once you have the other clears, and clearing it wins. `goal_difficulty` makes the goal's
 clears count only on that difficulty or a harder one (a harder clear counts for every easier difficulty).
 `difficulty_lock` goes further: no clear below that difficulty counts for anything, and the client raises the game's
@@ -115,12 +119,29 @@ knows it). `region_hope_checks` makes each region's 100% "Hope" quest a check.
 ("Treasure Chest: <mission> #n") a check, sent the moment you find it. The 14 seeds and 14 chests that need a
 rune (see "Sheikah Slate runes") expect that rune first; the others only need their mission.
 
+The client's **Tracker** tab shows what is left in your seed, coloured green (found), gold (in logic now) and red
+(out of logic), with the same logic as the generator:
+- **Overview**: a card per mission and challenge, grouped by chapter, with its Korok seeds and chests found, what is
+  in logic, whether it still needs its Unlock item, and a progress bar.
+- **Items**: a tile per hero, rune, rod, upgrade and feature (lit once received, with have / in the seed counts; the
+  XP Boost tile shows your XP multiplier), plus mission unlocks, weapons, quest and lab rewards.
+- **Map & checks**: a mission's Korok seeds (leaves) and treasure chests (chest icons) drawn where they are on a map of
+  the stage (traced from the game's own minimap, so it matches what you see when you pause), with the Korok puzzle
+  type and any rune or rod a spot needs (point at one), and its checks listed beside it. On stages with more than one
+  level, pick a level above the map (like the game's level switch): that level lights up and seeds and chests on
+  other levels fade. During a mission a yellow arrow shows where your hero is and which way it faces.
+With "Follow game" on, it picks the mission under the world map's cursor in the game. During a mission, opening the
+Tracker tab shows that mission's map first. Only this seed's missions are listed: with Story Only, Challenges Only or
+without the Expansion Pass, the others stay out.
+
 Off by default ("Progress Checks" group):
 - `hero_level_checks`: a check per hero every `hero_level_check_interval` levels up to `hero_level_check_max`
-  ("Hero Level: Link Lv 20"). Higher levels expect more of the story first.
+  ("Hero Level: Link Lv 20"). A level is in logic once you have the hero and have cleared any story mission
+  recommended at that level or higher.
 - `weapon_level_checks`: a check per hero when their best weapon reaches every `weapon_level_check_interval` levels
   up to `weapon_level_check_max` ("Weapon Level: Link Lv 10"). The game caps weapons at 20, 25 after A Monumental
-  Undertaking and 30 after The Legendary Blacksmith; levels above a cap need its quest (or are left out).
+  Undertaking and 30 after The Legendary Blacksmith; levels above a cap need its quest (or are left out). Logic
+  asks only for the hero, the Smithy (with `weapon_fusion` as an item) and those quests, not for story progress.
 - `enemy_defeat_checks`: enough of an enemy type defeated, counted by the trophies earned in total ("Defeated: Lynel
   (1)"). `material_checks`: enough of a material gathered in total ("Gathered: Hyrule Herb (2)"). Up to
   `gathering_check_tiers` rising counts each, scaled by `enemy_defeat_scale` / `material_scale` (percent). The client
@@ -150,12 +171,67 @@ Korok seeds and treasure chests that need one (the numbers are the ones in their
 | Stasis | Revali #7, Urbosa #7, Destroy the Yiga Clan! #2, When Courage Fails #1, Water and Fire #2, Air and Lightning #4, All Hyrule, United #6 | none |
 | Magnesis | none | Road to the Ancient Lab #2 and #6, Revali #3, Urbosa #9, The Yiga Clan Attacks! #8, The Road Home, Besieged #9, When Courage Fails #8, Air and Lightning #9, The Great Plateau #10, EX Battle of Goponga Village #5, EX Battle for Kakariko Village #6 |
 
+The six still-balloon Korok seeds (The Battle of Hyrule Field #2, Road to the Ancient Lab #3, Mipha #1, The Yiga Clan
+Attacks! #3, Freeing Korok Forest #8, Hair-Width Trial: Expert+ #1) dodge melee hits: logic expects Link (his arrows)
+or Stasis for them.
+
 Universal Tracker uses the same logic. The very first mission of a run is always one you can finish, and `/todo`
 marks a story mission you can't finish yet.
 
 The unmodded game hands runes out whenever those story missions count as cleared, so the client installs a small game
 patch (the "AoC Archipelago" mod for game version 1.4.1, which also does the frame rates below) into Eden's and Ryujinx's mod folders while the emulator is
 closed. With it, the game shows exactly the runes the client gives. Start the client before the game.
+
+## In-game pop-ups
+
+- Items you receive or send, and hints, also show in the game itself: in a mission in the character pop-up (one every
+  few seconds; a flood becomes one summary line), on the world map in the map's own message window (several notices
+  in one window, up to four lines; press A to close it, as with the game's own notices). On the map they wait while a
+  menu or another tab is open. `/popups off` (or the client's Options tab) keeps them to the notices over the game
+  window only. `/notice_speaker last|random|hero` picks who says them in missions: whoever spoke last (default), a
+  random character, or the hero you control (Terrako speaks for Link).
+- Every mission on the world map offers Battle Info (X), cleared or not (the game normally waits for a clear), so
+  story missions' descriptions with their rewards can be read before playing them.
+- Quest, challenge and story mission descriptions in the game show what their checks really hold ("Reward: JB's
+  Flippers", or "Rewards:" with one per line; "?" until the server has said, "All checks done", "No check in this
+  seed"), the same as the client's map-cursor panel. `/map_rewards off` (or the Options tab) puts the game's own
+  descriptions back.
+- `shuffle_dialogue` (off by default, just for fun): the character lines that pop up during missions are shuffled, so
+  everyone says someone else's lines. Objectives and mission notices stay as they are, and voices aren't changed.
+  `/dialogue on|off|seed` or the Options tab change it for your own game at any time.
+
+## Enemies, allies and heroes
+
+- `enemy_randomizer` (`shuffled` by default): changes which enemies appear in missions, always within a tier:
+  regular enemies (the ones you can't lock onto: Bokoblins, Lizalfos, Chuchus, Keese, Octoroks, Pebblits, Yiga
+  Footsoldiers, soldiers), elites (Moblins, Taluses, Hinoxes, Lynels, Wizzrobes, Guardians, Blademasters, captains,
+  Moldugas) and bosses (the Blights, Ganon, Astor, Sooga, Kohga and the other story characters you fight).
+  `shuffled`: every enemy type becomes another type of its tier, the same in every mission (all Bokoblins become, say,
+  Lizalfos). `randomized`: every single enemy gets its own random type from its tier. Strong and weak copies of a
+  type stay strong or weak, and an enemy's escort troops change with it (a regular squad stays one type). Needs the
+  game mod the client installs. The setting is fixed for the seed (`/enemies` only shows it). The challenge-only
+  stand-ins (the 1 HP enemies of some challenges) stay as they are. With shuffled or randomized enemies,
+  `enemy_defeat_checks` and the monster-part `material_checks` are left out (the enemies aren't where their counts
+  expect them). Story missions, challenges and Expansion Pass missions all change; the Expansion Pass's own enemy
+  types (its new Wizzrobes, Moblin variants and others) are only used with `include_dlc` and when your game has the
+  DLC (or until `/no_dlc`). Units a mission's script needs where they are (escort targets such as the Rito child,
+  Purah and Robbie, objective units) and your own party never change.
+- `mix_enemy_tiers` (off by default): with enemies or allies shuffled or randomized, elites and bosses (every enemy
+  you can lock onto) change into each other, so a Moblin can become a Blight and Astor a Lynel. Regular enemies (the
+  army you can't lock onto) still only change among themselves. Off: each tier stays separate.
+- `keep_final_boss` (on by default): Calamity Ganon stays the final boss of The Future of Hyrule when enemies change
+  (the rest of that mission's bosses still change).
+- `keep_lab_guardian` (on by default): the Guardian in Road to the Ancient Lab stays a Guardian when enemies change.
+  Off: it can become any other elite.
+- `max_heroes` (4-21, all heroes by default): how many heroes the seed has. Link is always one of them, the rest are
+  picked at random; the others leave the seed entirely (unlock items, upgrades, level checks, weapons and weapon checks,
+  their training challenges and Divine Beast battles, their Royal Ancient Lab nodes, and the quests behind those). The
+  Expansion Pass story missions stay. A story mission that forces a left-out hero plays as `story_party` says for a hero you don't have (`vanilla` plays as
+  `free` here). `goal_hope_of_all_hyrule` needs every hero, so with it `max_heroes` is ignored. The every-hero goal
+  counts only the seed's heroes.
+- `ally_randomizer` (`vanilla` by default): the same for your allies (soldiers, captains and story characters
+  fighting with you; never your own party), with the same tiers and modes (and `mix_enemy_tiers`). Fixed for the
+  seed too.
 
 ## Elemental rods and apples
 

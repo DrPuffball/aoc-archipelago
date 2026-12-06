@@ -32,6 +32,8 @@ if sys.platform == "win32":
                                         ctypes.POINTER(ctypes.c_size_t)]
     _k32.VirtualQueryEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
     _k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _k32.VirtualProtectEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD,
+                                      ctypes.POINTER(wintypes.DWORD)]
     _k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
     _k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
     _k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
@@ -173,6 +175,14 @@ class Process:
         return bool(_k32.WriteProcessMemory(self.h, ctypes.c_void_p(addr), data, len(data), ctypes.byref(got))) \
             and got.value == len(data)
 
+    def make_writable(self, addr: int, n: int) -> bool:
+        """Let WriteProcessMemory reach a page the emulator keeps read-only (the game's .rodata padding, where the enemy
+        randomizer table sits; the game itself never writes there)."""
+        old = wintypes.DWORD()
+        start = addr & ~0xFFF
+        return bool(_k32.VirtualProtectEx(self.h, ctypes.c_void_p(start), (addr + n - start + 0xFFF) & ~0xFFF, 0x04,
+                                          ctypes.byref(old)))
+
     def age_seconds(self) -> float | None:
         """How long ago the process started (GetProcessTimes), or None if unknown."""
         times = [ctypes.c_ulonglong() for _ in range(4)]
@@ -259,6 +269,13 @@ class Guest:
             data = data[k:]
         return True
 
+    def write_readonly(self, va: int, data: bytes) -> bool:
+        """write() for a page the emulator keeps read-only: makes the host page(s) writable first if needed."""
+        if self.write(va, data):
+            return True
+        h = self.host(va)
+        return bool(h is not None and self.p.make_writable(h, len(data)) and self.write(va, data))
+
     def u64(self, va: int) -> int | None:
         raw = self.read(va, 8)
         return struct.unpack("<Q", raw)[0] if raw else None
@@ -344,6 +361,13 @@ class FastmemGuest:
     def write(self, va: int, data: bytes) -> bool:
         h = self.host(va)
         return h is not None and self.p.write(h, data)
+
+    def write_readonly(self, va: int, data: bytes) -> bool:
+        """write() for a page the emulator keeps read-only: makes the host page(s) writable first if needed."""
+        if self.write(va, data):
+            return True
+        h = self.host(va)
+        return bool(h is not None and self.p.make_writable(h, len(data)) and self.write(va, data))
 
     def u64(self, va: int) -> int | None:
         raw = self.read(va, 8)
