@@ -1510,3 +1510,53 @@ class SideCountTests(WorldTestBase):
         self.assertEqual(session.side_count, 0)
         self.assertIn("Side 0/30", session.goal_banner_text())
         self.assertFalse({quest_event(q) for q in self.world.open_quests} & set(self.world.side_counted))
+
+
+class CollectedChecksTests(WorldTestBase):
+    """Another player's !collect (auto-collect on their goal) marks your locations that held their items checked:
+    those are no clears of yours and don't count for the goal (user, 2026-12-05: Story 14/18 after 8 clears)."""
+    game = "Hyrule Warriors Age of Calamity"
+    options = {"final_mission_goal": True, "goal_story_missions": 3, "goal_challenges": 0, "include_dlc": False}
+
+    def test_collected_story_missions_do_not_count(self) -> None:
+        session = Session(json.loads(json.dumps(self.world.fill_slot_data())))
+        others = [m for m in session.mission_ids if m != session.final_mission]
+        played, collected = others[0], others[1:3]
+        # reconnect: the server's checks arrive before the game is read
+        session.apply_checked_location_ids({session.mission_ids[m] for m in [played, *collected]})
+        self.assertEqual(session.sort_collected({played}), set(collected))
+        session.game_seen = True
+        self.assertEqual(session.story_cleared(), {played})
+        self.assertTrue(session.goal_banner_text().startswith("Goal: Story 1/"))
+        self.assertFalse(session.mission_available(session.final_mission))
+        self.assertTrue(set(collected) <= set(session.available_missions()) | {m for m in collected
+                                                                                 if not session.mission_available(m)})
+        self.assertTrue(any("Collected by another player" in line for line in session.goal_progress()))
+        # a collect while playing: sorted at once against what the game shows
+        session.game_done = {played}
+        late = others[3]
+        session.apply_checked_location_ids({session.mission_ids[late]})
+        self.assertIn(late, session.collected)
+        # playing a collected mission yourself counts it
+        session.on_mission_cleared(collected[0])
+        session.game_done.add(collected[0])
+        self.assertNotIn(collected[0], session.collected)
+        self.assertEqual(session.story_cleared(), {played, collected[0]})
+        self.assertTrue(session.mission_available(session.final_mission))
+
+    def test_your_own_checks_count_after_a_reconnect(self) -> None:
+        session = Session(json.loads(json.dumps(self.world.fill_slot_data())))
+        mine = [m for m in session.mission_ids if m != session.final_mission][:2]
+        session.apply_checked_location_ids({session.mission_ids[m] for m in mine})
+        self.assertEqual(session.sort_collected(set(mine)), set())
+        self.assertEqual(session.story_cleared(), set(mine))
+
+    def test_collected_quests_stay_collected(self) -> None:
+        session = Session(json.loads(json.dumps(self.world.fill_slot_data())))
+        if not session.ids["quest"]:
+            self.skipTest("no quest checks")
+        quest = next(iter(session.ids["quest"]))
+        session.apply_checked_location_ids({session.ids["quest"][quest]})
+        session.sort_collected(set())
+        session.sort_collected({quest})  # the client completed it in game for you
+        self.assertIn(quest, session.collected)

@@ -187,6 +187,12 @@ class Session:
         # quests whose check the server already has (a release/collect, or your own earlier clear): nothing left to win
         # there, so the client marks them done in game and whatever they open opens (user, 2026-11-02)
         self.collected_quests: set[str] = set()
+        # Missions, challenges and quests whose check the server has but this game never showed done: another
+        # player's !collect (or auto-collect on their goal) marks your locations that held their items. Those give
+        # nothing toward your goal (user, 2026-12-05: AustinEmerald's collect showed Story 14/18 after 8 clears).
+        self.collected: set[str] = set()
+        self._unsorted: set[str] = set()  # server checks not yet compared with the game (before its first read)
+        self.game_seen = False  # the game's state has been read at least once this connection
         self.cleared_any: set[str] = set()  # every mission/challenge the game shows cleared (client, any difficulty)
         self.difficulty_lock = int(slot_data.get("difficulty_lock", 0))  # 1 Normal .. 3 Very Hard: easier clears don't count
         # per-difficulty checks in this seed: highest difficulty slot (1 Normal .. 3 Very Hard), 0 none
@@ -332,7 +338,26 @@ class Session:
             if found and found[1] not in self.done[found[0]]:
                 self.done[found[0]].add(found[1])
                 changed = True
+                if found[0] in ("mission", "challenge", "quest"):
+                    self._unsorted.add(found[1])
+        if self.game_seen:
+            changed |= bool(self.sort_collected(self.game_done))
         return changed
+
+    def sort_collected(self, shown: set[str]) -> set[str]:
+        """Compare the server's checks with what the game shows done (``shown``): any the game doesn't show were
+        collected, not played, and stop counting for the goal. A collected mission or challenge you then clear
+        yourself counts again; a collected quest stays collected (the client completes it in game for you).
+        Returns the newly collected names."""
+        new = self._unsorted - shown
+        self._unsorted.clear()
+        self.collected |= new
+        self.collected -= shown - set(self.ids["quest"])
+        return new
+
+    def counted(self, names) -> set[str]:
+        """``names`` without the collected ones: what counts toward the goal."""
+        return set(names) - self.collected
 
     # --- inputs from the game ------------------------------------------------------------
 
@@ -344,6 +369,8 @@ class Session:
         return self.ids[kind][name]
 
     def on_mission_cleared(self, mission: str) -> int | None:
+        self.collected.discard(mission)
+        self._unsorted.discard(mission)
         return self._report("mission", mission)
 
     def bonus_ids(self, mission: str) -> set[int]:
@@ -360,10 +387,13 @@ class Session:
     def on_challenge_cleared(self, challenge: str) -> int | None:
         self.side_done.add(f"challenge:{challenge}")
         self.challenges_done.add(challenge)
+        self.collected.discard(challenge)
+        self._unsorted.discard(challenge)
         return self._report("challenge", challenge)
 
     def on_quest_completed(self, quest: str) -> int | None:
         self.side_done.add(f"quest:{quest}")
+        self._unsorted.discard(quest)
         return self._report("quest", quest)
 
     def on_lab_node(self, node: str) -> int | None:
@@ -894,9 +924,16 @@ class Session:
         return sum(1 for n in self.side_done if not (n.startswith("quest:") and n[6:] in self.open_quests))
 
     @property
+    def goal_side_count(self) -> int:
+        """side_count for the goal: without checks another player collected for you."""
+        return sum(1 for n in self.side_done if not (n.startswith("quest:") and n[6:] in self.open_quests)
+                   and n.partition(":")[2] not in self.collected)
+
+    @property
     def quests_done(self) -> int:
-        """Quests completed that count for goal_quests."""
-        return sum(1 for n in self.side_done if n.startswith("quest:") and n[6:] in self.goal_quest_pool)
+        """Quests completed that count for goal_quests (collected ones don't)."""
+        return sum(1 for n in self.side_done if n.startswith("quest:") and n[6:] in self.goal_quest_pool
+                   and n[6:] not in self.collected)
 
     def waiting_for_heroes(self) -> dict[str, list[str]]:
         """Missions and challenges that are otherwise open (unlock item in, or opened by the random order) but stay
@@ -921,12 +958,13 @@ class Session:
         return CALAMITY in self.cleared_missions or CALAMITY in self.game_done
 
     def available_missions(self) -> list[str]:
-        return [m for m in self.mission_ids if m not in self.cleared_missions and self.mission_available(m)]
+        return [m for m in self.mission_ids if (m not in self.cleared_missions or m in self.collected)
+                and self.mission_available(m)]
 
     @property
     def goal_complete(self) -> bool:
         if self.final_goal:  # clearing The Future of Hyrule (on goal_difficulty or higher) is the goal
-            done = self.difficulty_cleared if self.goal_difficulty else self.cleared_missions
+            done = self.difficulty_cleared if self.goal_difficulty else self.counted(self.cleared_missions)
             return self.final_mission in done and self.hope_done  # (Hope: the 100% map comes after it)
         return self._goal_counts_met()
 
@@ -939,7 +977,7 @@ class Session:
         """Story missions cleared as the goal counts them (on goal_difficulty or harder when that is set)."""
         if self.goal_difficulty:
             return self.difficulty_cleared & set(self.story_names)
-        return self.cleared_missions | (self.challenges_done & set(self.dlc_story))
+        return self.counted(self.cleared_missions | (self.challenges_done & set(self.dlc_story)))
 
     @property
     def hope_done(self) -> bool:
@@ -951,20 +989,21 @@ class Session:
         not counting it)."""
         missions = [m for m in self.story_names if not (exclude_final and m == self.final_mission)]
         needed = min(self.goal_story_missions - exclude_final, len(missions))
-        if sum(m in self.cleared_missions or m in self.challenges_done for m in missions) < needed:
+        if sum((m in self.cleared_missions or m in self.challenges_done) and m not in self.collected
+               for m in missions) < needed:
             return False
-        if self.side_count < self.goal_side_missions or self.quests_done < self.goal_quests:
+        if self.goal_side_count < self.goal_side_missions or self.quests_done < self.goal_quests:
             return False
         if not exclude_final and not self.hope_done:  # (never a condition for The Future of Hyrule: some of the
             return False                                # 100% map opens only after it)
         if self.goal_difficulty and sum(m in self.difficulty_cleared for m in missions) < needed:
             return False
-        challenges = self.difficulty_cleared if self.goal_difficulty else self.cleared_any | self.challenges_done
+        challenges = self.difficulty_cleared if self.goal_difficulty else self.counted(self.cleared_any | self.challenges_done)
         if len(self.goal_challenge_pool & challenges) < self.goal_challenges:
             return False
         if self.goal == 2 and not set(self.all_characters) <= self.unlocked_characters:
             return False
-        if self.goal == 3 and not set(self.boss_rush) <= self.challenges_done:
+        if self.goal == 3 and not set(self.boss_rush) <= self.counted(self.challenges_done):
             return False
         return True
 
@@ -995,7 +1034,7 @@ class Session:
             return "Goal complete"
         if self.final_goal and self._goal_counts_met(exclude_final=True):
             # The Future of Hyrule is open: it is all that's left (user, 2026-11-19), then the 100% map if asked for
-            done = self.difficulty_cleared if self.goal_difficulty else self.cleared_missions
+            done = self.difficulty_cleared if self.goal_difficulty else self.counted(self.cleared_missions)
             level = f" on {DIFFICULTIES[self.goal_difficulty - 1]} or harder" if self.goal_difficulty else ""
             if self.final_mission not in done:
                 return f"Goal: clear {self.final_mission}{level}"
@@ -1003,16 +1042,16 @@ class Session:
         parts = [] if self.game_mode == 2 else [
             f"Story {len(self.story_cleared())}/{min(self.goal_story_missions, len(self.story_names))}"]
         if self.goal_challenges:
-            done = self.difficulty_cleared if self.goal_difficulty else self.cleared_any | self.challenges_done
+            done = self.difficulty_cleared if self.goal_difficulty else self.counted(self.cleared_any | self.challenges_done)
             parts.append(f"Challenges {len(self.goal_challenge_pool & done)}/{self.goal_challenges}")
         if self.goal_quests:
             parts.append(f"Quests {self.quests_done}/{self.goal_quests}")
         if self.goal_side_missions:
-            parts.append(f"Side {self.side_count}/{self.goal_side_missions}")
+            parts.append(f"Side {self.goal_side_count}/{self.goal_side_missions}")
         if self.goal == 2:
             parts.append(f"Heroes {len(set(self.all_characters) & self.unlocked_characters)}/{len(self.all_characters)}")
         if self.goal == 3:
-            parts.append(f"Bosses {len(set(self.boss_rush) & self.challenges_done)}/{len(self.boss_rush)}")
+            parts.append(f"Bosses {len(set(self.boss_rush) & self.counted(self.challenges_done))}/{len(self.boss_rush)}")
         if self.goal_hope:
             parts.append("100% map " + ("done" if "The Hope of All Hyrule" in self.game_done else "to do"))
         text = "Goal: " + "  ·  ".join(parts)
@@ -1031,20 +1070,23 @@ class Session:
             f"Goal: {len(self.story_cleared())}/{needed} story missions cleared{on}"
             + (f" (the last one is {self.final_mission})" if self.final_goal else "")]
         if self.goal_challenges:
-            done = self.difficulty_cleared if self.goal_difficulty else self.cleared_any | self.challenges_done
+            done = self.difficulty_cleared if self.goal_difficulty else self.counted(self.cleared_any | self.challenges_done)
             lines.append(f"Goal: {len(self.goal_challenge_pool & done)}/{self.goal_challenges} challenges cleared{on}")
         if self.goal_quests:
             lines.append(f"Goal: {self.quests_done}/{self.goal_quests} quests completed")
         if self.goal_side_missions:
-            lines.append(f"Goal: {self.side_count}/{self.goal_side_missions} challenges or quests completed")
+            lines.append(f"Goal: {self.goal_side_count}/{self.goal_side_missions} challenges or quests completed")
         if self.goal == 2:
             lines.append(f"Goal: {len(set(self.all_characters) & self.unlocked_characters)}/{len(self.all_characters)}"
                          " heroes received")
         if self.goal == 3:
-            lines.append(f"Goal: {len(set(self.boss_rush) & self.challenges_done)}/{len(self.boss_rush)} boss challenges")
+            lines.append(f"Goal: {len(set(self.boss_rush) & self.counted(self.challenges_done))}/{len(self.boss_rush)} boss challenges")
         if self.goal_hope:
             lines.append("Goal: The Hope of All Hyrule (every region's map 100%) "
                          + ("done" if "The Hope of All Hyrule" in self.game_done else "not done yet"))
+        story = sorted(self.collected & set(self.story_names))
+        if story:
+            lines.append(f"Collected by another player, still to play for the goal: {', '.join(story)}")
         if self.goal_complete:
             lines.append("Goal complete.")
         elif level:

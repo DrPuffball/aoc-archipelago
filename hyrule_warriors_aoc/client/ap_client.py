@@ -200,12 +200,12 @@ class AoCCommandProcessor(ClientCommandProcessor):
                     + (" (your YAML's setting)" if self.ctx.popups_pref is None else " (set with /popups)"))
 
     def _cmd_notice_speaker(self, state: str = "") -> None:
-        """Who says the item notices in the mission pop-up: "/notice_speaker last" (whoever spoke last, as before),
-        "/notice_speaker random" (a random character each time) or "/notice_speaker hero" (the hero you control;
-        Terrako speaks for Link). Remembered on this PC."""
+        """Who says the item notices in the mission pop-up: "/notice_speaker random" (a random character each time,
+        the default) or "/notice_speaker hero" (the hero you control; Terrako speaks for Link). Remembered on this
+        PC."""
         from .settings import save_setting
         state = state.lower()
-        value = {"last_speaker": "last", "your_hero": "hero", "you": "hero", "rand": "random"}.get(state, state)
+        value = {"your_hero": "hero", "you": "hero", "rand": "random"}.get(state, state)
         if value in NOTICE_SPEAKERS:
             save_setting("notice_speaker", value)
             self.ctx.speaker_pref = value
@@ -389,7 +389,8 @@ class AoCCommandProcessor(ClientCommandProcessor):
             self.output("Gifts: " + ", ".join(f"{k} x{v}" for k, v in counts.items()))
 
 
-NOTICE_SPEAKERS = {"last": "whoever spoke last", "random": "a random character",
+# (user, 2026-12-05: random by default; "last speaker" is no longer a choice - it was repetitive)
+NOTICE_SPEAKERS = {"random": "a random character",
                    "hero": "the hero you control (Terrako for Link)"}
 
 
@@ -450,7 +451,7 @@ class AoCContext(CommonContext):
         self._popup_at = 0.0
         # /notice_speaker (user, 2026-12-05: the last speaker "can be repetitive"): "last", "random" or "hero"
         speaker = load_settings().get("notice_speaker")
-        self.speaker_pref: str = speaker if speaker in NOTICE_SPEAKERS else "last"
+        self.speaker_pref: str = speaker if speaker in NOTICE_SPEAKERS else "random"  # (an old "last": random)
         self._map_notice_restore_at = 0.0  # when to put back the text rows a map notice borrowed
         self.map_rewards_pref: bool | None = load_settings().get("map_rewards")  # /map_rewards; None = on
         self._rewards_at = 0.0
@@ -573,7 +574,24 @@ class AoCContext(CommonContext):
         if not (self.session and self.slot and seed):
             return False
         self.delivery = Delivery(seed, self.player_names.get(self.slot, str(self.slot)))
+        self.session.collected |= set(self.delivery.state.get("collected", ()))  # (found on earlier connections)
         return True
+
+    def _sort_collected(self, shown: set[str]) -> None:
+        """Checks another player collected for you count for nothing toward your goal (user, 2026-12-05): sort the
+        server's checks against what the game shows done, say which story missions are still yours to play, and
+        remember them for later connections."""
+        s = self.session
+        before = set(s.collected)
+        new = s.sort_collected(shown)
+        s.game_seen = True
+        story = sorted(new & set(s.story_names))
+        if story:
+            logger.info("Collected by another player (their items are sent, but your goal still needs these played): "
+                        "%s", ", ".join(story))
+        if s.collected != before and self.delivery:
+            self.delivery.state["collected"] = sorted(s.collected)
+            self.delivery.save_state()
 
     def _shrink_baseline(self, cleared: set[str], now: float) -> None:
         """Something cleared earlier under this seed (or before it) that is no longer cleared means a New Game:
@@ -685,6 +703,7 @@ class AoCContext(CommonContext):
         try:
             cleared = self._counted_clears() | self.live.completed_quests()
             self.session.game_done = set(cleared)  # random side unlocks open by this count
+            self._sort_collected(cleared | set(self.delivery.state.get("progress", ())))
             if (not self._first_mission_noted and FIRST_MISSION not in cleared and not self.session.cleared_missions
                     and not self.session.hf_shuffled):  # (shuffled: Hyrule Field is uncleared on purpose)
                 self._first_mission_noted = True
@@ -1920,14 +1939,14 @@ class AoCContext(CommonContext):
             self._popup_at = now + self.POPUP_GAP
 
     def notice_speaker(self) -> str | None:
-        """Who says the next item notice in a mission (/notice_speaker): a live_hook.SPEAKERS name, or None for
-        whoever spoke last (also for a hero without lines of their own, Calamity Ganon and the Guardian)."""
+        """Who says the next item notice in a mission (/notice_speaker): a live_hook.SPEAKERS name. "hero": the hero
+        you control; a hero without lines of their own (Calamity Ganon, the Guardian) gets a random speaker."""
         from .live_hook import HERO_SPEAKERS, SPEAKERS
-        if self.speaker_pref == "random":
-            return random.choice(sorted(SPEAKERS))
         if self.speaker_pref == "hero" and self.live:
-            return HERO_SPEAKERS.get(self.live.controlled_hero() or 0)
-        return None
+            hero = HERO_SPEAKERS.get(self.live.controlled_hero() or 0)
+            if hero:
+                return hero
+        return random.choice(sorted(SPEAKERS))
 
     MAP_NOTICE_GAP = 3.0  # seconds after a map notice opened before the next may (it also waits for A)
 

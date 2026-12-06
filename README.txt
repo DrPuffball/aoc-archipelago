@@ -143,7 +143,7 @@ HOW THE RANDOMIZER WORKS
   opens 2-4 more (post-story ones included). Either kind can be set to the game's own order instead.
 - Pop-ups: item notices also show in the game itself: the character pop-up in missions, the map's message window
   on the world map (several in one window; A closes it). /popups to switch off. /notice_speaker picks who says them
-  in missions: whoever spoke last (default), a random character, or the hero you control.
+  in missions: a random character (default) or the hero you control.
 - Quest, challenge and story mission descriptions in the game list what their checks really hold (/map_rewards).
 - Battle Info (X) on the world map works for every mission, cleared or not (game mod).
 - shuffle_dialogue (off by default) mixes up the character lines that pop up during missions, just for fun.

@@ -188,8 +188,8 @@ closed. With it, the game shows exactly the runes the client gives. Start the cl
   few seconds; a flood becomes one summary line), on the world map in the map's own message window (several notices
   in one window, up to four lines; press A to close it, as with the game's own notices). On the map they wait while a
   menu or another tab is open. `/popups off` (or the client's Options tab) keeps them to the notices over the game
-  window only. `/notice_speaker last|random|hero` picks who says them in missions: whoever spoke last (default), a
-  random character, or the hero you control (Terrako speaks for Link).
+  window only. `/notice_speaker random|hero` picks who says them in missions: a random character (default) or
+  the hero you control (Terrako speaks for Link).
 - Every mission on the world map offers Battle Info (X), cleared or not (the game normally waits for a clear), so
   story missions' descriptions with their rewards can be read before playing them.
 - Quest, challenge and story mission descriptions in the game show what their checks really hold ("Reward: JB's

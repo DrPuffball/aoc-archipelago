@@ -93,6 +93,11 @@ units) and your own party never change. Before 0.9.95, challenges and Expansion 
 Stages with more than one level have level buttons above the map; "All levels" shows every pin. Please report a pin
 that sits on the wrong level (mission and check name), as for Road to the Ancient Lab's light seed in 0.9.95.
 
+**The goal counts story missions I haven't played (before 0.9.96).**
+When another player finishes and their items are collected, the server marks your locations that held their items as
+checked, and clients before 0.9.96 counted those for your goal. Update the apworld and reconnect: the goal then counts
+only what your game shows done, and `/todo` lists the collected story missions you still have to play.
+
 **Something went wrong in game.**
 Quit without saving, or restore a copy from `%USERPROFILE%\AoC_Archipelago\backups` (the client backs up every save it
 replaces).

@@ -1408,6 +1408,10 @@ class LiveGame:
         if not state or struct.unpack("<I", state)[0] != 0:
             return False
         who = self.speaker_fields(speaker, rng) if speaker else None
+        if speaker and not who:  # no line of theirs loaded: another random speaker who has one (user, 2026-12-05:
+            others = sorted(n for n in SPEAKERS if n != speaker)  # never the last speaker again)
+            (rng or random).shuffle(others)
+            who = next(filter(None, (self.speaker_fields(n, rng) for n in others)), None)
         if who:
             unit, number, voice, clip, style = who
             self._write(box + TALK_SPEAKER, struct.pack("<I", unit))

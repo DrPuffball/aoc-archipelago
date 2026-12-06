@@ -234,9 +234,10 @@ class Popups(unittest.TestCase):
         self.assertTrue(game.show_line("kept", None))  # last speaker: the box's speaker is left alone
         self.assertEqual(struct.unpack("<6I", g.read(box + 4, 24)), (15, 0, 15, 18, 17, 1))
         g.write(box, bytes(4))
-        self.assertTrue(game.show_line("kept", "Daruk"))  # no lines of his: still shown, by the last speaker
-        self.assertEqual(g.read(box + 0x1D, 5), b"kept\0")
-        self.assertEqual(struct.unpack("<I", g.read(box + 4, 4))[0], 15)
+        g.write(box + 4, struct.pack("<6I", 8, 0, 8, 8, 11, 5))  # Impa spoke last
+        self.assertTrue(game.show_line("other", "Daruk"))  # no lines of his: another speaker with lines, not Impa
+        self.assertEqual(g.read(box + 0x1D, 6), b"other\0")
+        self.assertIn(struct.unpack("<I", g.read(box + 4, 4))[0], (4, 15))
 
     def test_controlled_hero_speaks(self) -> None:
         from ..client import live_hook as H
@@ -249,13 +250,14 @@ class Popups(unittest.TestCase):
                                    ("Calamity Ganon", 17, None), ("Battle-Tested Guardian", 18, None)):
             self.assertEqual(HERO_SLOTS[name], slot)
             hero = [slot + 1]
-            self.assertEqual(AoCContext.notice_speaker(ctx), expect, name)
+            if expect:
+                self.assertEqual(AoCContext.notice_speaker(ctx), expect, name)
+            else:  # no lines of their own: a random speaker (user, 2026-12-05: never the last speaker)
+                self.assertIn(AoCContext.notice_speaker(ctx), H.SPEAKERS, name)
         hero = [None]  # (not in a mission)
-        self.assertIsNone(AoCContext.notice_speaker(ctx))
+        self.assertIn(AoCContext.notice_speaker(ctx), H.SPEAKERS)
         ctx.speaker_pref = "random"
         self.assertEqual({AoCContext.notice_speaker(ctx) for _ in range(400)}, set(H.SPEAKERS))
-        ctx.speaker_pref = "last"
-        self.assertIsNone(AoCContext.notice_speaker(ctx))
         for name, (unit, number, voice) in H.SPEAKERS.items():  # (the box's ranges, text 0x727c8c)
             self.assertTrue(1 <= unit <= 0x44C and 1 <= number <= 0x12B and 1 <= voice <= 0xC7, name)
 

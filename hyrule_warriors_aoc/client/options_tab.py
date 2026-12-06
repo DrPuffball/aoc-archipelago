@@ -20,7 +20,7 @@ FPS_CHOICES = (("off", "Game's 30"), ("60", "60"), ("120", "120"),
 BANNER_CHOICES = (("on", "On"), ("off", "Off"))
 POPUP_CHOICES = (("on", "On"), ("off", "Off"))
 NOTICE_CHOICES = (("in_game", "In game"), ("overlay", "Overlay"))
-SPEAKER_CHOICES = (("last", "Last speaker"), ("random", "Random"), ("hero", "Your hero"))
+SPEAKER_CHOICES = (("random", "Random"), ("hero", "Your hero"))  # (user, 2026-12-05: no "last speaker")
 ENEMY_CHOICES = (("vanilla", "Vanilla"), ("shuffled", "Shuffled"), ("randomized", "Randomized"))
 DEATHLINK_CHOICES = (("on", "On"), ("off", "Off"))
 RESEARCH_CHOICES = (("on", "On"), ("off", "Off"))
@@ -99,11 +99,10 @@ CHOICE_HELP = {
                "in_game": "Item notices in the game: items you receive or send (and hints) show in the character "
                           "pop-up in missions and in the map's own message window on the world map (A closes it).",
                "overlay": "Item notices over the game window (the client's overlay), as before."},
-    "notice_speaker": {"last": "Item notices in missions are said by whoever spoke last (their portrait and voice).",
-                       "random": "Item notices in missions are said by a random character each time (portrait, name "
+    "notice_speaker": {"random": "Item notices in missions are said by a random character each time (portrait, name "
                                  "and voice).",
                        "hero": "Item notices in missions are said by the hero you control (Terrako speaks for Link; "
-                               "Calamity Ganon and the Guardian keep the last speaker)."},
+                               "Calamity Ganon and the Guardian get a random speaker)."},
     "enemies": {"seed": "Enemies: whatever your YAML's enemy_randomizer says.",
                 "vanilla": "Enemies as in the game.",
                 "shuffled": "Enemies shuffled: every enemy type becomes another type of its tier (regular, elite or "
@@ -197,7 +196,7 @@ def option_state(ctx: Any) -> dict[str, Any]:
         "banner": "on" if banner_active else "off",
         "banner_active": banner_active,
         "popups": getattr(ctx, "popups_pref", None) or getattr(session, "item_notices", None) or "in_game",
-        "notice_speaker": getattr(ctx, "speaker_pref", None) or "last",
+        "notice_speaker": getattr(ctx, "speaker_pref", None) or "random",
         "map_rewards": "off" if getattr(ctx, "map_rewards_pref", None) is False else "on",
         "dialogue": "on" if _dialogue_active(ctx) else "off",
         "enemies": getattr(ctx, "enemies_pref", None) or ("vanilla", "shuffled", "randomized")[
