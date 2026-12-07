@@ -84,8 +84,11 @@ of your seed's save the same whenever no game is running.
 
 **Enemies or allies look the same as in the normal game.**
 Type `/enemies`: it shows what the seed uses (enemy_randomizer and ally_randomizer are fixed by the YAML). If it says
-the game mod in the running game is older, close the emulator with the client open (the client updates the mod) and
-start the game again. The change is set while you are on the world map, for the mission under the cursor, so start
+NOT working, the Archipelago game mod isn't loaded in the game, and the client lists what to check: open the client
+first, close the emulator and wait 10 seconds (the client installs the mod only while no emulator runs), then start
+the game again; in Eden, right-click Age of Calamity > Properties > Add-Ons and make sure "AoC Archipelago" is ticked;
+the game must be version 1.4.1. If Eden is portable or keeps its data somewhere else, point the client at it with the
+Options tab's emulator folder button (or `/emulator_folder`). The change is set while you are on the world map, for the mission under the cursor, so start
 missions from the map with the client connected. Units a mission needs where they are (escort targets, objective
 units) and your own party never change. Before 0.9.95, challenges and Expansion Pass missions mostly stayed vanilla.
 

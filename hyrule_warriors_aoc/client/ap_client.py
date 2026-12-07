@@ -105,10 +105,13 @@ class AoCCommandProcessor(ClientCommandProcessor):
         ctx = self.ctx
         if folder:
             folder = folder.strip().strip('"')
+            if os.path.isfile(os.path.join(folder, "user", "config", "qt-config.ini")):  # a portable Eden's program
+                folder = os.path.join(folder, "user")                                  # folder: its user folder
             if os.path.isdir(os.path.join(folder, "bis", "user", "save")):
                 save_setting("ryujinx_folder", folder)
                 self.output(f"Ryujinx folder set: {folder}")
-            elif os.path.isdir(os.path.join(folder, "nand")):
+            elif (os.path.isdir(os.path.join(folder, "nand"))
+                  or os.path.isfile(os.path.join(folder, "config", "qt-config.ini"))):  # (saves kept elsewhere)
                 save_setting("eden_folder", folder)
                 self.output(f"Eden folder set: {folder}")
             else:
@@ -246,8 +249,15 @@ class AoCCommandProcessor(ClientCommandProcessor):
         self.output(f"Enemy randomizer: {mode}, allies: {self.ctx.allies_mode()}"
                     + (", elites and bosses mixed" if mixed else "")
                     + (" (this seed's YAML)" if fixed or self.ctx.enemies_pref is None else " (set with /enemies)")
-                    + ("" if not self.ctx.live or self.ctx.live.enemy_hook_active() else
-                       " - the game mod in the running game is older: restart the game after the client updates it"))
+                    + ("" if not self.ctx.live or self.ctx.live.enemy_hook_active() else " - NOT working"))
+        if self.ctx.live and not self.ctx.live.enemy_hook_active():
+            from .rune_mod import not_loaded_help
+            if self.ctx.live.rune_mod_active():  # (an older mod from before the enemy hooks is in the game)
+                self.output("The game runs an older Archipelago game mod: close the emulator, wait 10 seconds with "
+                            "the client open (it updates the mod), then start the game again.")
+            else:
+                self.output("The Archipelago game mod isn't loaded in the running game. Check: " + not_loaded_help()
+                            + ".")
 
     def _cmd_deathlink(self, state: str = "") -> None:
         """DeathLink: when anyone linked dies, you die too (and they do when you die in a mission). "/deathlink on" or
@@ -864,9 +874,12 @@ class AoCContext(CommonContext):
                     logger.info("XP multiplier: x%g.", xp)
             elif mod is False and self._rune_mod_noted is not False:
                 self._rune_mod_noted = False
-                if self.session.runes_shuffled and self.session.rune_items and len(self.session.rune_items) == 4:
-                    logger.warning("The rune mod isn't active in the game: close the emulator, let the client install "
-                                   "it, then start the game again. Until then the game hands out runes itself.")
+                from .rune_mod import not_loaded_help
+                # (Discord report 2026-12-06: enemy rando silently off; the warning was only for shuffled rune items)
+                logger.warning("The Archipelago game mod isn't loaded in the running game, so the enemy and ally "
+                               "randomizer, rune items, the XP multiplier and DeathLink deaths don't work yet. Check: %s.",
+                               not_loaded_help())
+                self.overlay.show("Archipelago game mod not loaded: see the client window")
             runes = {} if mod else self.session.rune_flags()
             # The Battle of Hyrule Field's script switches the runes on itself before its last wave (the three moblins) and
             # waits for them: forcing them off there soft-locked the mission [confirmed live 2026-11-07: switching them on

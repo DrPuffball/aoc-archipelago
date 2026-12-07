@@ -21,11 +21,18 @@ def ryujinx_data_roots() -> list[str]:
     """Where Ryujinx may keep its data: the folder set with /emulator_folder (or /ryujinx_folder), a portable
     install next to a running Ryujinx (<program folder>/portable), and the default user folders."""
     from .ryujinx import ryujinx_exe_dirs
-    from .settings import load_settings
+    from .settings import load_settings, save_setting
+    settings = load_settings()
     roots = []
-    if folder := load_settings().get("ryujinx_folder"):
+    if folder := settings.get("ryujinx_folder"):
         roots.append(folder)
-    roots += [os.path.join(d, "portable") for d in ryujinx_exe_dirs()]
+    # a portable Ryujinx seen running is remembered, so the game mod can go there while it is closed (2026-12-06)
+    seen = list(settings.get("ryujinx_seen_folders", ()))
+    running = [os.path.join(d, "portable") for d in ryujinx_exe_dirs()]
+    if new := [r for r in running if r not in seen and os.path.isdir(os.path.join(r, "bis"))]:
+        seen += new
+        save_setting("ryujinx_seen_folders", seen)
+    roots += running + seen
     roots += [os.path.expandvars(r"%APPDATA%\Ryujinx"), os.path.expanduser("~/.config/Ryujinx")]
     return [r for r in dict.fromkeys(roots) if os.path.isdir(r)]
 
@@ -33,18 +40,55 @@ def ryujinx_data_roots() -> list[str]:
 AOC_TITLE = "01002B00111A2000"
 
 
+def eden_config(root: str) -> dict[str, str]:
+    """Eden's qt-config.ini in a user folder as {"Section/key": value} (empty when there is none)."""
+    out, section = {}, ""
+    try:
+        with open(os.path.join(root, "config", "qt-config.ini"), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith("[") and line.endswith("]"):
+                    section = line[1:-1]
+                elif "=" in line:
+                    key, _, value = line.partition("=")
+                    out[f"{section}/{key}"] = value
+    except OSError:
+        pass
+    return out
+
+
+def eden_directory(root: str, kind: str, config: dict[str, str] | None = None) -> str:
+    """Eden's "nand" or "load" (mod) folder for a user folder: the one set in Eden's Configure > Filesystem when it
+    was changed there, else <user folder>/<kind> (a Discord report 2026-12-06: the enemy randomizer never worked
+    because the game mod went into a folder Eden doesn't read)."""
+    config = eden_config(root) if config is None else config
+    value = config.get(f"Data%20Storage/{kind}_directory", "").strip()
+    if config.get(f"Data%20Storage/{kind}_directory\\default", "true") == "false" and value:
+        return os.path.normpath(value)
+    return os.path.join(root, kind)
+
+
 def eden_data_roots() -> list[str]:
     """Eden's user folders: the one set with /emulator_folder, <program folder>/user next to a running (portable)
-    Eden, then %APPDATA%/eden."""
+    Eden (remembered, so the game mod can go there while Eden is closed), then %APPDATA%/eden."""
     from .ryujinx import emulator_processes, ryujinx_exe_dirs
-    from .settings import load_settings
+    from .settings import load_settings, save_setting
+    settings = load_settings()
     roots = []
-    if folder := load_settings().get("eden_folder"):
+    if folder := settings.get("eden_folder"):
         roots.append(folder)
+    seen = list(settings.get("eden_seen_folders", ()))
     if any(name == "Eden" for _, name in emulator_processes()):
-        roots += [os.path.join(d, "user") for d in ryujinx_exe_dirs()]
+        running = [os.path.join(d, "user") for d in ryujinx_exe_dirs()]
+        new = [r for r in running if r not in seen and os.path.isdir(os.path.join(r, "config"))]
+        if new:
+            seen += new
+            save_setting("eden_seen_folders", seen)
+        roots += running
+    roots += seen
     roots.append(os.path.expandvars(r"%APPDATA%\eden"))
-    return [r for r in dict.fromkeys(roots) if os.path.isdir(os.path.join(r, "nand"))]
+    return [r for r in dict.fromkeys(roots)
+            if os.path.isdir(os.path.join(r, "nand")) or os.path.isdir(eden_directory(r, "nand"))]
 
 
 def find_save_files() -> list[str]:
@@ -53,7 +97,8 @@ def find_save_files() -> list[str]:
     paths = [p for root in roots for p in glob.glob(os.path.join(root, "bis", "user", "save", "*", "0", "svdt"))]
     # Eden: nand/user/save/0000000000000000/<user id>/<title id>/svdt (one copy)
     paths += [p for root in eden_data_roots()
-              for p in glob.glob(os.path.join(root, "nand", "user", "save", "0000000000000000", "*", AOC_TITLE, "svdt"))]
+              for p in glob.glob(os.path.join(eden_directory(root, "nand"), "user", "save", "0000000000000000", "*",
+                                              AOC_TITLE, "svdt"))]
     out = []
     for path in paths:
         try:

@@ -22,7 +22,7 @@ from __future__ import annotations
 import os
 import pkgutil
 
-from .savewatch import AOC_TITLE, eden_data_roots, ryujinx_data_roots
+from .savewatch import AOC_TITLE, eden_config, eden_data_roots, eden_directory, ryujinx_data_roots
 
 BUILD_ID = "E5F275B5D0889899E55DE1A164EEF060D547B0A8"  # v1.4.1 main NSO
 MOD_NAME = "AoC Archipelago"
@@ -52,9 +52,44 @@ def patch_bytes() -> bytes:
 
 def mod_folders(name: str = MOD_NAME) -> list[str]:
     """exefs folders the patch goes into: every Eden user folder and every Ryujinx data folder found."""
-    out = [os.path.join(root, "load", AOC_TITLE, name, "exefs") for root in eden_data_roots()]
+    out = [os.path.join(eden_directory(root, "load"), AOC_TITLE, name, "exefs") for root in eden_data_roots()]
     out += [os.path.join(root, "mods", "contents", AOC_TITLE.lower(), name, "exefs") for root in ryujinx_data_roots()]
     return out
+
+
+def eden_disabled(name: str = MOD_NAME) -> list[str]:
+    """Eden user folders where the mod is switched off for Age of Calamity (right-click the game > Properties >
+    Add-Ons, or Configure Game)."""
+    import re
+    title = str(int(AOC_TITLE, 16))
+    out = []
+    for root in eden_data_roots():
+        config = eden_config(root)
+        # keys: "DisabledAddOns/<n>\title_id" = the game's title id (decimal), "DisabledAddOns/<n>\disabled\<m>\d" =
+        # the name of a switched-off add-on
+        rows = {m.group(1) for k, v in config.items() if v == title
+                and (m := re.fullmatch(r"DisabledAddOns/(\d+)\\title_id", k))}
+        if any(v == name and (m := re.fullmatch(r"DisabledAddOns/(\d+)\\disabled\\\d+\\d", k)) and m.group(1) in rows
+               for k, v in config.items()):
+            out.append(root)
+    return out
+
+
+def not_loaded_help() -> str:
+    """Why the game mod may not be in the running game, for the client window."""
+    tips = []
+    if off := eden_disabled():
+        tips.append(f"it is switched off in Eden ({', '.join(off)}): right-click Age of Calamity > Properties > "
+                    f"Add-Ons and tick \"{MOD_NAME}\"")
+    folders = [os.path.dirname(f) for f in mod_folders()
+               if os.path.isfile(os.path.join(f, BUILD_ID + ".ips"))]
+    tips.append("installed in: " + (", ".join(folders) if folders else
+                "nowhere yet (the client installs it while no emulator runs; if Eden is portable or keeps its data "
+                "elsewhere, set its user folder with /emulator_folder)"))
+    tips.append("the game must be version 1.4.1 (install the update in the emulator)")
+    tips.append("start the game after the client installed it: close the emulator, wait 10 seconds with the client "
+                "open, then start the game again")
+    return "; ".join(tips)
 
 
 def remove_old() -> list[str]:
