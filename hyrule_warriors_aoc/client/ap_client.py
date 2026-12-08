@@ -127,6 +127,29 @@ class AoCCommandProcessor(ClientCommandProcessor):
         self.output("Age of Calamity saves: " + (", ".join(found) or "none"))
 
     @mark_raw
+    def _cmd_export_mod(self, folder: str = "") -> None:
+        """Save the Archipelago game mod to a folder (default AoC_Archipelago/game_mod) with how to install it by hand,
+        for when the client can't put it into your emulator itself, and open that folder."""
+        import os
+        import sys
+        from . import rune_mod
+        from .delivery import STATE_DIR
+        dest = folder.strip().strip('"') or str(STATE_DIR / "game_mod")
+        try:
+            path = rune_mod.export(dest)
+        except OSError as e:
+            self.output(f"Couldn't export the game mod: {e}")
+            return
+        self.output(f"Game mod saved: {path}. See HOW TO INSTALL.txt next to it: copy the \"{rune_mod.MOD_NAME}\" "
+                    "folder into the emulator's mod folder (Eden: right-click the game > Open Mod Data Location; "
+                    "Ryujinx: Open Mods Directory), keep the file name, then start the game.")
+        if sys.platform == "win32":
+            try:
+                os.startfile(dest)  # noqa: S606 - the folder we just wrote
+            except OSError:
+                pass
+
+    @mark_raw
     def _cmd_ryujinx_folder(self, folder: str = "") -> None:
         """The older name of /emulator_folder (works for Ryujinx and Eden)."""
         self._cmd_emulator_folder(folder)

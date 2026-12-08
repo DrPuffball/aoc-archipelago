@@ -92,6 +92,33 @@ def not_loaded_help() -> str:
     return "; ".join(tips)
 
 
+EXPORT_HELP = """The Age of Calamity Archipelago game mod, for installing by hand (the client normally installs it by itself).
+
+Needed for the enemy and ally randomizer, rune items, the XP multiplier and DeathLink deaths. The game must be 1.4.1.
+
+Eden: right-click Age of Calamity > Open Mod Data Location, and copy the "AoC Archipelago" folder from here into it,
+  so the file ends up in  ...\01002B00111A2000\AoC Archipelago\exefs\{build}.ips
+  Then right-click the game > Properties > Add-Ons and make sure "AoC Archipelago" is ticked.
+Ryujinx: right-click Age of Calamity > Open Mods Directory, and copy the "AoC Archipelago" folder from here into it.
+
+Keep the file name exactly as it is. Then start the game: with the client connected, the client window says
+"Archipelago game mod active", and /enemies no longer says NOT working.
+"""
+
+
+def export(dest: str) -> str:
+    """Write the mod, ready to copy into an emulator's mod folder, to dest/"AoC Archipelago"/exefs, with a how-to next
+    to it (user, 2026-12-07: a backup for when the client can't put it in place itself). Returns the .ips path."""
+    folder = os.path.join(dest, MOD_NAME, "exefs")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, BUILD_ID + ".ips")
+    with open(path, "wb") as f:
+        f.write(patch_bytes())
+    with open(os.path.join(dest, "HOW TO INSTALL.txt"), "w", encoding="utf-8") as f:
+        f.write(EXPORT_HELP.format(build=BUILD_ID))
+    return path
+
+
 def remove_old() -> list[str]:
     """Remove the mod's copies under earlier names (two copies of the same patch would both apply)."""
     import shutil

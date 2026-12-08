@@ -60,3 +60,24 @@ class EdenFolderTests(unittest.TestCase):
 
     def test_no_config(self) -> None:
         self.assertEqual(savewatch.eden_directory(self.root, "nand"), os.path.join(self.root, "nand"))
+
+
+class ExportModTests(unittest.TestCase):
+    """The Options tab's "Export game mod" (user, 2026-12-07: a backup for installing the mod by hand)."""
+
+    def test_export_writes_the_patch_and_how_to(self) -> None:
+        with tempfile.TemporaryDirectory() as dest:
+            path = rune_mod.export(dest)
+            self.assertEqual(path, os.path.join(dest, rune_mod.MOD_NAME, "exefs", rune_mod.BUILD_ID + ".ips"))
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(), rune_mod.patch_bytes())
+            with open(os.path.join(dest, "HOW TO INSTALL.txt"), encoding="utf-8") as f:
+                text = f.read()
+            self.assertIn(rune_mod.BUILD_ID + ".ips", text)
+            self.assertIn("Open Mod Data Location", text)
+
+    def test_button_and_command(self) -> None:
+        from ..client.ap_client import AoCCommandProcessor
+        from ..client.options_tab import ACTION_HELP
+        self.assertTrue(hasattr(AoCCommandProcessor, "_cmd_export_mod"))
+        self.assertIn("/export_mod", ACTION_HELP)

@@ -133,6 +133,9 @@ ACTION_HELP = {
     "/sync_saves": "Copy this seed's newest save to the other emulator (Ryujinx <-> Eden) now. The other emulator's "
                    "save is backed up first.",
     "/emulator_folder": "Show where the client looks for your Ryujinx and Eden saves, and the saves it found.",
+    "/export_mod": "Save the Archipelago game mod (needed for the enemy randomizer, rune items, XP and DeathLink) to "
+                   "AoC_Archipelago/game_mod with how to install it by hand, if the client can't put it in your "
+                   "emulator itself.",
     "pick_folder": "Choose your Ryujinx or Eden folder (the one the emulator's File menu opens) when the client can't find "
                    "your save by itself.",
     "/sync_saves force": "ASKS FIRST. Copy this seed's save to the other emulator even if it has fewer story clears "
@@ -367,6 +370,8 @@ def build_options_tab(manager) -> Any:
         if section == "Saves":  # the folder picker and where the client looks, after "Show save folders"
             line.add_widget(button("Pick emulator folder…", pick_folder))
             hover.append((buttons["Pick emulator folder…"], help_for("pick_folder"), None))
+            line.add_widget(button("Export game mod", lambda: send("/export_mod")))  # (user, 2026-12-07: a backup)
+            hover.append((buttons["Export game mod"], help_for("/export_mod"), None))
             line.add_widget(folder_label)
         for row_section, name, title, choices, _ in CHOICE_ROWS:
             if row_section == section:

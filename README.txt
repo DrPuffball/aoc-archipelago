@@ -115,7 +115,7 @@ save back. It never replaces a save while the game runs, nor a save with progres
 The client window's Options tab has a button or switch for every command, grouped by what it's for (frame rate,
 display, your progress, saves, troubleshooting); hover one to see what it does. The Tracker tab shows mission cards with progress bars (found / in logic /
 out of logic), an item grid of what you have, and each mission's Korok seeds and treasure chests drawn where they are. Typed commands work too: /todo (goal
-progress, what to play), /inventory, /gathered, /check_hook, /deliver, /saves, /sync_saves, /emulator_folder,
+progress, what to play), /inventory, /gathered, /check_hook, /deliver, /saves, /sync_saves, /emulator_folder, /export_mod,
 /starter_save, /goal_banner, /deathlink (on/off any time), /popups, /notice_speaker, /map_rewards, /dialogue,
 /research, /fps (frame-rate mode), /accept_save. Full details: SETUP_GUIDE.md.
 
