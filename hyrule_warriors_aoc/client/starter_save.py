@@ -178,15 +178,6 @@ class SaveShelf:
         tmp.write_text(json.dumps(owners, indent=1), encoding="utf-8")
         os.replace(tmp, self.owners_file)
 
-    def clear_owner(self, path: str) -> None:
-        """The save at path belongs to no seed any more (the native port's "new save")."""
-        import json
-        owners = self.owners()
-        if owners.pop(os.path.normcase(path), None) is not None:
-            tmp = self.owners_file.with_suffix(".tmp")
-            tmp.write_text(json.dumps(owners, indent=1), encoding="utf-8")
-            os.replace(tmp, self.owners_file)
-
     def parked_file(self, seed: str) -> Path:
         return self.folder / f"{seed}.svdt"
 

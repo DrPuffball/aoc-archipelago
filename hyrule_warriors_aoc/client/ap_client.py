@@ -501,10 +501,7 @@ class AoCContext(CommonContext):
 
         def _pacer_game():
             from .live_hook import LiveGame
-            from .ryujinx import emulator_processes
-            if sys.platform != "win32" or {name for _, name in emulator_processes()} == {"Native"}:
-                return None   # the native port paces its own frame rate (aocport.ini fps, F7): two pacers would fight
-            return LiveGame.find()
+            return LiveGame.find() if sys.platform == "win32" else None
         self.pacer = Pacer(_pacer_game, self.fps_pref or "60")  # frame rate (client/framerate.py), own thread
         self.pacer.pace_cutscenes = bool(load_settings().get("fps_cutscenes"))  # /fps_cutscenes (experimental)
         # (/fps_map removed for 0.9.92, user 2026-11-21: starting a mission from a paced world map soft-locked
@@ -521,8 +518,6 @@ class AoCContext(CommonContext):
         self._rewards_ok = True
         self._save_search_at = 0.0
         self._starter_check_at = 0.0
-        self._native_prepared: str | None = None  # a waiting native port's seed save, set up (_native_seed_save)
-        self._native_save: str | None = None  # this seed's save on the native port (saves/ap/<seed_slot>/svdt)
         self._rune_mod_check_at = 0.0
         self._rune_mod_error = False
         self._rune_mod_noted: bool | None = None  # rune mod seen active (True) / missing (False) in this game run
@@ -573,14 +568,7 @@ class AoCContext(CommonContext):
         self._start_save_link()
 
     def _find_save_path(self) -> None:
-        from .ryujinx import emulator_processes, native_waiting
         from .savewatch import find_save_files
-        if any(name == "Native" and native_waiting(pid) for pid, name in emulator_processes()):
-            return  # the native port at its connect window: _native_seed_save picks this seed's own save folder
-        if self._native_save:  # playing on the native port: only this seed's own folder (a New Game save appears there)
-            if os.path.exists(self._native_save):
-                self.set_save_path(self._native_save)
-            return
 
         found = find_save_files()
         if found:  # several Ryujinx profiles: the one this seed is played on, else the newest one no other seed owns
@@ -592,10 +580,9 @@ class AoCContext(CommonContext):
             from .ryujinx import emulator_processes
             running = {name for _, name in emulator_processes()}
 
-            from .savesync import emulator_of
-
             def rank(p: str) -> tuple[bool, float]:
-                return emulator_of(p) in running, os.path.getmtime(p)
+                emulator = "Eden" if os.sep + "eden" + os.sep in p.lower() else "Ryujinx"
+                return emulator in running, os.path.getmtime(p)
             self.set_save_path(max(mine or free or found, key=rank))
         else:
             logger.debug("No Age of Calamity save found yet; checking again shortly (live play works without it).")
@@ -1774,98 +1761,11 @@ class AoCContext(CommonContext):
                 await self._on_game_message(m)
         if self.live is None and time.time() >= self._starter_check_at:
             self._starter_check_at = time.time() + (2 if self.save_belongs_elsewhere() else 10)  # (a quick reopen must not miss it)
-            self._native_seed_save()
             self._follow_emulator()
             self.maybe_install_starter()
             self.sync_saves()
-            self._release_native()
         if self.live is None:
             self._deliver_to_save_file()
-
-    def _native_seed_save(self) -> str | None:
-        """A native port waiting at its connect window: its saves are kept per seed and slot (<build>/saves/ap/
-        <seed_slot>/svdt). Make that this client's save path, applying what the player chose in the port's window
-        first (written into the wait file: reset=1 starts the seed over, import=<file> brings a save from elsewhere,
-        e.g. an emulator). A seed with no save yet gets the starter save's template, so the starter goes in before
-        the game boots. Returns the path, None when no port waits."""
-        from . import starter_save
-        from .delivery import STATE_DIR
-        from .ryujinx import NATIVE_WAIT, emulator_processes, exe_dir, native_waiting
-        if not self.delivery:
-            return None
-        me = self.delivery.state_file.stem
-        for pid, emulator in emulator_processes():
-            if emulator != "Native" or not native_waiting(pid):
-                continue
-            folder = exe_dir(pid)
-            if not folder:
-                continue
-            path = os.path.join(folder, "saves", "ap", me, "svdt")
-            if self._native_prepared == path:
-                return path
-            try:
-                with open(os.path.join(folder, NATIVE_WAIT), encoding="utf-8") as f:
-                    asks = dict(line.strip().split("=", 1) for line in f if "=" in line)
-            except OSError:
-                asks = {}
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            backups = STATE_DIR / "backups" / "native"
-            if os.path.exists(path) and (asks.get("reset") == "1" or asks.get("import")):
-                backups.mkdir(parents=True, exist_ok=True)
-                with open(path, "rb") as f:
-                    (backups / f"{me}_{time.strftime('%Y%m%d_%H%M%S')}.svdt").write_bytes(f.read())
-            if asks.get("import"):
-                try:
-                    with open(asks["import"], "rb") as f:
-                        data = f.read()
-                    starter_save.check_save(data)
-                    with open(path, "wb") as f:
-                        f.write(data)
-                    self._shelf().set_owner(path, me)
-                    logger.info("Native port: imported the save %s for this seed.", asks["import"])
-                except (OSError, starter_save.SaveFormatError) as e:
-                    logger.warning("Native port: the save to import can't be used (%s); keeping this seed's save.", e)
-            elif asks.get("reset") == "1":
-                try:
-                    os.remove(path)
-                except OSError:
-                    pass
-                self.delivery.state.get("starter", {}).pop(path, None)
-                self._shelf().clear_owner(path)
-                logger.info("Native port: starting this seed over with a new save (the old one is in %s).", backups)
-            # No save yet: with the starter save option the template goes in (maybe_install_starter turns it into this
-            # seed's starter); without it the folder stays empty and the game makes a New Game save there.
-            # A missing save is always a new one (the folder deleted by hand counts too): forget that the starter went
-            # in and who owned the file, or maybe_install_starter keeps the raw template (Hyrule Field cleared).
-            if not os.path.exists(path) and self.session and self.session.starter_save:
-                self.delivery.state.get("starter", {}).pop(path, None)
-                self._shelf().clear_owner(path)
-                with open(path, "wb") as f:
-                    f.write(starter_save.template())
-            if os.path.exists(path):
-                self.set_save_path(path)
-            self._native_prepared = self._native_save = path
-            return path
-        return None
-
-    def _release_native(self) -> None:
-        """Let the waiting native port boot once this client has the seed's save in place (_native_seed_save, then a
-        starter pass): tell it the save folder (ap_ready) and delete its wait file."""
-        from .ryujinx import NATIVE_WAIT, emulator_processes, exe_dir
-        if not self.session or not self._native_prepared:
-            return
-        for pid, emulator in emulator_processes():
-            folder = exe_dir(pid) if emulator == "Native" else None
-            flag = os.path.join(folder, NATIVE_WAIT) if folder else None
-            if flag and os.path.exists(flag):
-                try:
-                    with open(os.path.join(folder, "ap_ready"), "w", encoding="utf-8") as f:
-                        f.write(f"save_dir={os.path.dirname(self._native_prepared)}\n")
-                    os.remove(flag)
-                    logger.info("Native port: your save is ready, starting the game.")
-                except OSError:
-                    pass
-        self._native_prepared = None
 
     def _several_emulators(self) -> bool:
         """More than one emulator is open (Ryujinx and Eden, or two of one): the client refuses to touch the game or
@@ -1931,10 +1831,7 @@ class AoCContext(CommonContext):
         from .ryujinx import FastmemGuest, Guest, Process, emulator_processes, game_in_window
         if game_in_window():
             return True
-        from .ryujinx import native_waiting
         for pid, emulator in emulator_processes():
-            if emulator == "Native" and native_waiting(pid):
-                continue  # the port waits at its connect window for this client: the save is still free to prepare
             try:
                 proc = Process(pid)
             except OSError:
@@ -1946,11 +1843,7 @@ class AoCContext(CommonContext):
                 age = proc.age_seconds()
                 if age is not None and age < EMULATOR_BOOT_SECONDS:
                     return True
-                if emulator == "Native":
-                    from .ryujinx import native_guest
-                    if native_guest(proc, pid):
-                        return True
-                elif Guest.attach(proc) if emulator == "Ryujinx" else FastmemGuest.modules(proc):
+                if Guest.attach(proc) if emulator == "Ryujinx" else FastmemGuest.modules(proc):
                     return True
             finally:
                 proc.close()

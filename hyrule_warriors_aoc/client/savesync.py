@@ -15,11 +15,6 @@ from .savewatch import save_copies
 
 
 def emulator_of(path: str) -> str:
-    folder = os.path.dirname(os.path.abspath(path))   # <build>/save/svdt, <build>/saves/offline|ap/<seed_slot>/svdt
-    for _ in range(4):
-        folder = os.path.dirname(folder)
-        if os.path.isfile(os.path.join(folder, "AoCNative.exe")):
-            return "Native"
     return "Eden" if f"{os.sep}eden{os.sep}" in os.path.normcase(path) else "Ryujinx"
 
 
