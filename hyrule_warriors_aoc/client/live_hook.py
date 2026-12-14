@@ -28,6 +28,8 @@ from ..data_koroks import CHALLENGE_KOROK_BLOCK, KOROK_BLOCK, KOROK_FLAGS_LIVE, 
 from .ryujinx import MODULE_BASE, FastmemGuest, Guest, Process, emulator_processes
 
 MANAGER = MODULE_BASE + 0x2780A48
+# game heap pointers: Eden / Ryujinx 0x10_0000_0000.. (seen), the native port 0x1_0000_0000.. (native_port HEAP_BASE)
+HEAP_LO, HEAP_HI = 0x1_0000_0000, 0x24_0000_0000
 # Mid-mission character lines [found 2026-11-28 on Eden, pointer scan from the loaded tables]: [DIALOGUE] + 0x340/0x348/
 # 0x350 -> the three battle-chatter tables' holders, [[DIALOGUE] + 0x58] + 0x110 -> the mission's own lines; a holder's
 # +0x30 is the table's first row (the 16-byte header sits before it). Table format: client/text_mod.py.
@@ -235,8 +237,12 @@ class LiveGame:
                 proc = Process(pid)
             except OSError:
                 continue
-            guest = Guest.attach(proc) if emulator == "Ryujinx" else \
-                FastmemGuest.attach(proc, MANAGER - MODULE_BASE, lambda g: cls(g).save_ok())
+            if emulator == "Native":
+                from .ryujinx import native_guest
+                guest = native_guest(proc, pid)
+            else:
+                guest = Guest.attach(proc) if emulator == "Ryujinx" else \
+                    FastmemGuest.attach(proc, MANAGER - MODULE_BASE, lambda g: cls(g).save_ok())
             if guest:
                 game = cls(guest)
                 if game.loaded():
@@ -844,7 +850,7 @@ class LiveGame:
         char = self._battle_character()
         raw = self.g.read(BATTLE, 8)
         holder = struct.unpack("<Q", raw)[0] if raw else 0
-        if not char or not 0x10_0000_0000 <= holder < 0x24_0000_0000:
+        if not char or not HEAP_LO <= holder < HEAP_HI:
             return None
         raw = self.g.read(char, 4)
         me = struct.unpack("<I", raw)[0] if raw and len(raw) == 4 else PARTY_SIZE
@@ -1275,7 +1281,7 @@ class LiveGame:
         def ptr(va: int) -> int | None:
             raw = self.g.read(va, 8)
             v = struct.unpack("<Q", raw)[0] if raw else 0
-            return v if 0x10_0000_0000 <= v < 0x24_0000_0000 else None
+            return v if HEAP_LO <= v < HEAP_HI else None
         holder = ptr(BATTLE)
         player = ptr(holder + BATTLE_PLAYER) if holder else None
         char = ptr(player + BATTLE_CHARACTER) if player else None
@@ -1349,7 +1355,7 @@ class LiveGame:
         def ptr(va: int) -> int | None:
             raw = self.g.read(va, 8)
             v = struct.unpack("<Q", raw)[0] if raw else 0
-            return v if 0x10_0000_0000 <= v < 0x24_0000_0000 else None
+            return v if HEAP_LO <= v < HEAP_HI else None
         holder = ptr(BATTLE)
         player = ptr(holder + BATTLE_PLAYER) if holder else None
         pouch = ptr(player + ROD_POUCH) if player else None

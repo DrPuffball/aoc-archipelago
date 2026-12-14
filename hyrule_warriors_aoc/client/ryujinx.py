@@ -56,7 +56,9 @@ if sys.platform == "win32":
     _k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PE32)]
 
 
-EMULATOR_EXES = {"ryujinx.exe": "Ryujinx", "eden.exe": "Eden"}  # supported emulators (auto-detected)
+# supported emulators (auto-detected); "Native" = the native PC port (native_port/, AoCNative.exe): one flat guest
+# address space like Eden's fastmem (module at guest 0x80000000), so it attaches through FastmemGuest
+EMULATOR_EXES = {"ryujinx.exe": "Ryujinx", "eden.exe": "Eden", "aocnative.exe": "Native"}
 
 
 def emulator_processes() -> list[tuple[int, str]]:
@@ -78,8 +80,9 @@ def emulator_processes() -> list[tuple[int, str]]:
 
 
 def ryujinx_pids() -> list[int]:
-    """Pids of every supported emulator (Ryujinx and, since 0.9.73, Eden; the name predates Eden)."""
-    return [pid for pid, _ in emulator_processes()]
+    """Pids of every supported emulator (Ryujinx and, since 0.9.73, Eden; the name predates Eden), and of the native
+    port once it is past its Archipelago connect window (that window's title names the game too)."""
+    return [pid for pid, name in emulator_processes() if not (name == "Native" and native_waiting(pid))]
 
 
 GAME_TITLE_MARKS = ("Age of Calamity", "01002B00111A2000")  # in Ryujinx's window title while the game runs
@@ -131,12 +134,57 @@ def game_in_window() -> bool:
     return False
 
 
-def ryujinx_exe_dirs() -> list[str]:
-    """Folders of the running Ryujinx programs (a portable install keeps its data in <folder>/portable)."""
+def exe_dir(pid: int) -> str | None:
+    """Folder of a running program."""
+    if sys.platform != "win32":
+        return None
+    h = _k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        size = wintypes.DWORD(1024)
+        if _k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+            import os
+            return os.path.dirname(buf.value)
+        return None
+    finally:
+        _k32.CloseHandle(h)
+
+
+def native_guest(proc: "Process", pid: int) -> "FastmemGuest | None":
+    """The native port's guest memory: one flat reservation (like Eden's fastmem) whose host address the port writes
+    to <build>/native_session.txt (pid, arena, module guest address). None until the game's code is in place."""
+    import os
+    folder = exe_dir(pid)
+    try:
+        with open(os.path.join(folder or "", "native_session.txt"), encoding="utf-8") as f:
+            info = dict(line.strip().split("=", 1) for line in f if "=" in line)
+        if int(info["pid"]) != pid:
+            return None
+        guest = FastmemGuest(proc, int(info["arena"], 16), int(info["module"], 16))
+    except (OSError, KeyError, ValueError):
+        return None
+    return guest if guest.code_ok() else None
+
+
+NATIVE_WAIT = "ap_wait"  # in the port's build folder while its connect window waits for this client (runtime/ap_connect.cpp)
+
+
+def native_waiting(pid: int) -> bool:
+    """The native port is at its Archipelago connect window: it has not read the save yet and waits for the client."""
+    import os
+    d = exe_dir(pid)
+    return bool(d) and os.path.exists(os.path.join(d, NATIVE_WAIT))
+
+
+def ryujinx_exe_dirs(only: str | None = None) -> list[str]:
+    """Folders of the running Ryujinx programs (a portable install keeps its data in <folder>/portable); only: just
+    the programs of that emulator name ("Native": the port's build folders, which hold its save)."""
     if sys.platform != "win32":
         return []
     out = []
-    for pid in ryujinx_pids():
+    for pid in [p for p, name in emulator_processes() if only is None or name == only]:
         h = _k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
         if not h:
             continue

@@ -355,6 +355,11 @@ class Session:
         self.collected -= shown - set(self.ids["quest"])
         return new
 
+    def played(self, name: str) -> bool:
+        """A mission or challenge cleared by you, not only collected (Discord report 2026-12-13: a collected Road to
+        the Ancient Lab clear opened the mission on the map without its unlock)."""
+        return (name in self.cleared_missions or name in self.challenges_done) and name not in self.collected
+
     def counted(self, names) -> set[str]:
         """``names`` without the collected ones: what counts toward the goal."""
         return set(names) - self.collected
@@ -453,7 +458,7 @@ class Session:
         if party_any and not any(c in self.unlocked_characters for c in party_any):
             return False
         if mission in self.opened_by_clear:  # the rescues: open with Calamity Strikes' clear
-            return self.opened_by_clear[mission] in self.cleared_missions
+            return self.played(self.opened_by_clear[mission])
         if mission in self.opened_by_heroes:  # Calamity Strikes: all four Champions yours
             if not all(c in self.unlocked_characters for c in self.opened_by_heroes[mission]):
                 return False
@@ -472,17 +477,17 @@ class Session:
     def _prerequisite_cleared(self, slot: str) -> bool:
         """A story slot's clear, or (Story Only) a DLC story mission's, which sits in the chain like a slot."""
         if slot in self.mission_slots:
-            return self.mission_slots[slot] in self.cleared_missions
+            return self.played(self.mission_slots[slot])
         if not self.include_dlc and slot in self.story_chain:  # DLC failsafe (no DLC in the game): skip it in the chain
             i = self.story_chain.index(slot)
             return not i or self._prerequisite_cleared(self.story_chain[i - 1])
-        return slot in self.challenges_done or slot in self.game_done
+        return self.played(slot) or slot in self.game_done
 
     def dlc_story_open(self, name: str) -> bool:
         """Story Only: a DLC story mission opens with the clear before it in the chain."""
         i = self.story_chain.index(name) if name in self.story_chain else 0
         return bool(i) and (self._prerequisite_cleared(self.story_chain[i - 1])
-                            or self.story_chain[i - 1] in self.cleared_missions)
+                            or self.played(self.story_chain[i - 1]))
 
     def combo_levels(self) -> dict[int, int]:
         """Upgrade category -> combo level the hero has earned from received Combo Upgrade items (every category of a
@@ -725,10 +730,28 @@ class Session:
 
     @property
     def completions(self) -> int:
-        """Story clears, challenges and quests done (what opens random side content). Counts everything the game shows
-        done, so it is never below the logic's count."""
+        """Story clears, challenges and quests done (what opens random side content): what the game shows done and your
+        own checks, never checks another player collected for you (they would open content ahead of the logic: Discord
+        report 2026-12-13)."""
         done = self.game_done | self.cleared_missions | {n.partition(":")[2] for n in self.side_done}
-        return sum(m in done for m in self.mission_ids) + len(done & self.completion_names)
+        own = done - self.collected
+        # A collected quest can't be done any more (the client completes it in game), so it counts once the seed's
+        # rules have opened it, as the logic counts it; collected missions and challenges count when you play them.
+        waiting = (self.collected & done) - own
+
+        def count(names: set[str]) -> int:
+            return sum(m in names for m in self.mission_ids) + len(names & self.completion_names)
+        while True:
+            n = count(own)
+            opened = {q for q in waiting if q in self.ids["quest"] and n >= self.quest_open_at.get(q, 0)}
+            if not opened:
+                return n
+            own |= opened
+            waiting -= opened
+
+    def collected_quest_counts(self, quest: str) -> bool:
+        """A collected quest counts (for side gates and the goal) once the seed's rules have opened it."""
+        return quest in self.collected and self.side_open("quest", quest)
 
     def side_open(self, kind: str, name: str) -> bool:
         """side_unlocks random: whether this challenge/quest has opened (True when it isn't random)."""
@@ -769,7 +792,7 @@ class Session:
         missions = [m for m in self.mission_ids if not (self.final_goal and m == self.final_mission)]
         if self.post_story_unlock >= 20 and not self.final_goal:
             return False
-        return sum(m in self.cleared_missions for m in missions) >= min(self.post_story_unlock, len(missions))
+        return sum(self.played(m) for m in missions) >= min(self.post_story_unlock, len(missions))
 
     def held_quests(self) -> set[str]:
         """Quests the client may move back from done (bought shop quests waiting for their item): never a sign of a
@@ -817,7 +840,7 @@ class Session:
             enforced = self.rune_items or list(ENFORCED_RUNES)
             have = {r: r in self.runes or r not in enforced for r in RUNES}
         else:
-            done = self.cleared_missions | self.game_done
+            done = self.counted(self.cleared_missions) | self.game_done
             first, road = "The Battle of Hyrule Field" in done, "Road to the Ancient Lab" in done
             have = {"Remote Bombs": first, "Cryonis": first, "Magnesis": road, "Stasis": road}
         have["Sheikah Slate"] = any(have.values())
@@ -871,7 +894,7 @@ class Session:
             if self.calamity_cleared and any(c not in self.unlocked_characters for c in champions_needed(name)):
                 unlocks[ids[0]] = (ids[0],)  # needs a Champion who is trapped (not yours) since Calamity Strikes
                 continue
-            if any(q not in self.done["quest"] for q in self.challenge_quests.get(name, ())):
+            if any(q not in self.done["quest"] or q in self.collected for q in self.challenge_quests.get(name, ())):
                 unlocks[ids[0]] = (ids[0],)  # opened by its quests in the game (Trial of the Ancients, fairies)
                 continue
             if name in self.dlc_story and self.story_chain:  # Story Only: the clear before it in the chain
@@ -921,19 +944,22 @@ class Session:
     def side_count(self) -> int:
         """Side missions completed, as the goal and the side gates count them: services open from the start are no
         side mission you complete (a new seed showed "Side 23/30" before anything was played - user, 2026-11-02)."""
-        return sum(1 for n in self.side_done if not (n.startswith("quest:") and n[6:] in self.open_quests))
+        # (2026-12-13: checks another player collected for you don't count - the side gates would open story missions
+        # ahead of the logic)
+        return sum(1 for n in self.side_done if not (n.startswith("quest:") and n[6:] in self.open_quests)
+                   and (n.partition(":")[2] not in self.collected
+                        or n.startswith("quest:") and self.collected_quest_counts(n[6:])))
 
     @property
     def goal_side_count(self) -> int:
-        """side_count for the goal: without checks another player collected for you."""
-        return sum(1 for n in self.side_done if not (n.startswith("quest:") and n[6:] in self.open_quests)
-                   and n.partition(":")[2] not in self.collected)
+        """side_count for the goal (the same count)."""
+        return self.side_count
 
     @property
     def quests_done(self) -> int:
         """Quests completed that count for goal_quests (collected ones don't)."""
         return sum(1 for n in self.side_done if n.startswith("quest:") and n[6:] in self.goal_quest_pool
-                   and n[6:] not in self.collected)
+                   and (n[6:] not in self.collected or self.collected_quest_counts(n[6:])))
 
     def waiting_for_heroes(self) -> dict[str, list[str]]:
         """Missions and challenges that are otherwise open (unlock item in, or opened by the random order) but stay
@@ -942,7 +968,7 @@ class Session:
         from ..data_challenges import CHALLENGE_BY_NAME
         waiting = {}
         for name in [*self.dlc_story, *self.challenge_open_at, *self.challenge_item_unlocks]:
-            if name in waiting or name not in CHALLENGE_BY_NAME or name in self.challenges_done:
+            if name in waiting or name not in CHALLENGE_BY_NAME or self.played(name):
                 continue
             opened = (name in self.mission_unlocks if (name in self.dlc_story and self.unlock_items)
                       or name in self.challenge_item_unlocks
@@ -955,7 +981,7 @@ class Session:
     @property
     def calamity_cleared(self) -> bool:
         from ..data_challenges import CALAMITY
-        return CALAMITY in self.cleared_missions or CALAMITY in self.game_done
+        return self.played(CALAMITY) or CALAMITY in self.game_done
 
     def available_missions(self) -> list[str]:
         return [m for m in self.mission_ids if (m not in self.cleared_missions or m in self.collected)
@@ -1117,7 +1143,7 @@ class Session:
         """How many free hints are owed for the story missions cleared so far (and marks them as given)."""
         if self.hint_every <= 0:
             return 0
-        owed = len(self.cleared_missions) // self.hint_every - self.hints_given
+        owed = len(self.cleared_missions - getattr(self, "collected", set())) // self.hint_every - self.hints_given
         if owed > 0:
             self.hints_given += owed
             return owed

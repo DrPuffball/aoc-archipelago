@@ -91,14 +91,31 @@ def eden_data_roots() -> list[str]:
             if os.path.isdir(os.path.join(r, "nand")) or os.path.isdir(eden_directory(r, "nand"))]
 
 
+def native_save_dirs() -> list[str]:
+    """The native port's save folders (<build folder>/save): next to a running AoCNative.exe (remembered, so the save
+    is found while the port is closed too)."""
+    from .ryujinx import ryujinx_exe_dirs
+    from .settings import load_settings, save_setting
+    seen = list(load_settings().get("native_folders", ()))
+    new = [d for d in ryujinx_exe_dirs("Native") if d not in seen]
+    if new:
+        seen += new
+        save_setting("native_folders", seen)
+    out = [os.path.dirname(p) for d in seen for p in glob.glob(os.path.join(d, "saves", "*", "svdt"))]
+    out += [os.path.dirname(p) for d in seen for p in glob.glob(os.path.join(d, "saves", "ap", "*", "svdt"))]
+    return out
+
+
 def find_save_files() -> list[str]:
-    """Ryujinx keeps each save in bis/user/save/<id>/0 (committed) and /1 (working copy); Eden in its nand folder."""
+    """Ryujinx keeps each save in bis/user/save/<id>/0 (committed) and /1 (working copy); Eden in its nand folder;
+    the native port in <build folder>/save/svdt."""
     roots = ryujinx_data_roots()
     paths = [p for root in roots for p in glob.glob(os.path.join(root, "bis", "user", "save", "*", "0", "svdt"))]
     # Eden: nand/user/save/0000000000000000/<user id>/<title id>/svdt (one copy)
     paths += [p for root in eden_data_roots()
               for p in glob.glob(os.path.join(eden_directory(root, "nand"), "user", "save", "0000000000000000", "*",
                                               AOC_TITLE, "svdt"))]
+    paths += [os.path.join(d, "svdt") for d in native_save_dirs() if os.path.isfile(os.path.join(d, "svdt"))]
     out = []
     for path in paths:
         try:

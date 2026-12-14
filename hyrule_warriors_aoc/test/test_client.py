@@ -1560,3 +1560,53 @@ class CollectedChecksTests(WorldTestBase):
         session.sort_collected(set())
         session.sort_collected({quest})  # the client completed it in game for you
         self.assertIn(quest, session.collected)
+
+
+class CollectedClearsOpenNothingTests(WorldTestBase):
+    """Discord report 2026-12-13: a Road to the Ancient Lab clear collected from another player's release opened the
+    mission on the map without its unlock. Collected clears open nothing (in any unlock mode)."""
+    game = "Hyrule Warriors Age of Calamity"
+    options = {"mission_unlocks": "story_order", "goal_challenges": 0}
+
+    def test_collected_clears_open_nothing(self) -> None:
+        session = Session(json.loads(json.dumps(self.world.fill_slot_data())))
+        before = set(session.available_missions())
+        session.apply_checked_location_ids(set(session.mission_ids.values()))
+        session.sort_collected(set())
+        session.game_seen = True
+        self.assertEqual(session.collected & set(session.mission_ids), set(session.mission_ids))
+        self.assertEqual(set(session.available_missions()), before)  # the same missions open as before the collect
+        self.assertEqual(session.counted(session.cleared_missions), set())  # nothing extra opens on the map
+        self.assertFalse(session.calamity_cleared)
+
+
+class CollectedClearsOpenNothingItemsTests(CollectedClearsOpenNothingTests):
+    options = {"mission_unlocks": "items", "goal_challenges": 0}
+
+
+class CollectedChecksOpenNothingSideTests(WorldTestBase):
+    """Review 2026-12-13: no unlock anywhere may trust checks another player collected for you. With every check
+    collected and nothing played, the random side content, side gates and challenge rows stay as before the collect,
+    except quests the client completes for you once the seed's rules have opened them."""
+    game = "Hyrule Warriors Age of Calamity"
+    options = {"challenge_unlock_order": "randomized", "quest_unlock_order": "randomized", "side_unlocks": "shuffled",
+               "side_missions_per_unlock": 2, "goal_challenges": 0}
+
+    def test_everything_collected(self) -> None:
+        session = Session(json.loads(json.dumps(self.world.fill_slot_data())))
+        before = (session.completions, session.side_count, set(session.available_missions()), session.side_opened(),
+                  session.challenge_unlocks())
+        every = {i for kind in ("mission", "challenge", "quest") for i in session.ids[kind].values()}
+        session.apply_checked_location_ids(every)
+        session.sort_collected(set())
+        session.game_seen = True
+        opened_quests = {q for q in session.ids["quest"] if session.quest_open_at.get(q, 0) <= before[0]}
+        after = (session.completions, session.side_count, set(session.available_missions()), session.side_opened(),
+                 session.challenge_unlocks())
+        # only quests already open count (and whatever they open in turn)
+        self.assertGreaterEqual(after[0], before[0])
+        self.assertEqual(set(after[2]) - set(before[2]), set())  # no story mission opened by collected checks alone
+        # a collected story clear never counts
+        self.assertFalse(any(session.played(m) for m in session.mission_ids))
+        if not opened_quests:
+            self.assertEqual(after[0], before[0])
