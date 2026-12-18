@@ -92,7 +92,7 @@ def not_loaded_help() -> str:
     return "; ".join(tips)
 
 
-EXPORT_HELP = """The Age of Calamity Archipelago game mod, for installing by hand (the client normally installs it by itself).
+EXPORT_HELP = r"""The Age of Calamity Archipelago game mod, for installing by hand (the client normally installs it by itself).
 
 Needed for the enemy and ally randomizer, rune items, the XP multiplier and DeathLink deaths. The game must be 1.4.1.
 

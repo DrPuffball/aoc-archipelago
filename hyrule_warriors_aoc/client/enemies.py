@@ -137,6 +137,9 @@ def new_unit(unit: int, mode: str, seed: str, record: int, row: int, mapping: di
 
 FINAL_MISSION_RECORD, FINAL_BOSS = 28, "Calamity Ganon"  # The Future of Hyrule (keep_final_boss)
 LAB_MISSION_RECORD, LAB_GUARDIAN = 2, "Guardian"  # Road to the Ancient Lab (keep_lab_guardian; user 2026-12-04)
+# Missions whose allies always stay as they are: they must follow you to marked spots, and an ally turned into some
+# other unit type can't (user, 2026-12-17: EX The Princess and the King, record 305, its captains and soldiers).
+KEEP_ALLY_RECORDS = frozenset({305})
 
 
 def table(record: int, mode: str, seed: str, ally_mode: str = "vanilla", keep_final_boss: bool = True,
@@ -151,6 +154,8 @@ def table(record: int, mode: str, seed: str, ally_mode: str = "vanilla", keep_fi
             continue
         side_seed = seed if side == "enemy" else f"{seed}:allies"
         mapping = type_map(seed, side, dlc, mixed) if side_mode == "shuffled" else None
+        if side == "ally" and record in KEEP_ALLY_RECORDS:
+            continue
         for row, unit, cls in rows.get(record, ()):
             if keep_final_boss and record == FINAL_MISSION_RECORD and POOL[unit][0] == FINAL_BOSS:
                 continue

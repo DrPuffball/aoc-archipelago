@@ -28,6 +28,20 @@ from ..data_koroks import CHALLENGE_KOROK_BLOCK, KOROK_BLOCK, KOROK_FLAGS_LIVE, 
 from .ryujinx import MODULE_BASE, FastmemGuest, Guest, Process, emulator_processes
 
 MANAGER = MODULE_BASE + 0x2780A48
+# One-of-a-kind weapons: a hero holds at most one (user, 2026-12-17); a second becomes another of the hero's weapons.
+UNIQUE_WEAPONS = {"Master Sword": "Link", "Bow of Light": "Zelda"}
+
+
+def unique_replacement(name: str, salt: int) -> str:
+    """The weapon a second copy of a one-of-a-kind weapon becomes: another base-game weapon of the same hero."""
+    import random
+    from ..data import WEAPONS
+    hero = UNIQUE_WEAPONS[name]
+    choices = sorted(w.name for w in WEAPONS if w.character == hero and not w.dlc and w.name not in UNIQUE_WEAPONS
+                     and w.name in S.WEAPON_KINDS)
+    return random.Random(f"{name}:{salt}").choice(choices)
+
+
 # Mid-mission character lines [found 2026-11-28 on Eden, pointer scan from the loaded tables]: [DIALOGUE] + 0x340/0x348/
 # 0x350 -> the three battle-chatter tables' holders, [[DIALOGUE] + 0x58] + 0x110 -> the mission's own lines; a holder's
 # +0x30 is the table's first row (the 16-byte header sits before it). Table format: client/text_mod.py.
@@ -612,10 +626,28 @@ class LiveGame:
         counts = {name: sum(owned.get(k, 0) for k in kinds) for name, kinds in S.WEAPON_KINDS.items()}
         return {name: n for name, n in counts.items() if n}
 
+    def weapon_room(self, wielder: str) -> bool:
+        """Has the hero room for one more weapon? The game's limit is 20 + the weapon capacity level (profile +0x7A6,
+        RESEARCH.md "WEAPON CAPACITY") per hero; a weapon given past it is lost at the next results screen, so the
+        client waits (user, 2026-12-17: queue weapons while the bag is full)."""
+        hero = wielder if wielder in S.HERO_SLOTS else "Link"
+        owned = sum(1 for k in self.hero_weapons(hero) if k)
+        try:
+            raw = self.g.read(self._ptr(PROFILE) + S.WEAPON_CAPACITY_LEVEL, 1)
+        except Exception:  # noqa: BLE001 (no profile to read: only the pool's own size counts)
+            raw = None
+        limit = 20 + raw[0] if raw and raw[0] <= 40 else WEAPONS_PER_HERO
+        return owned < min(limit, WEAPONS_PER_HERO)
+
     def give_weapon(self, name: str, wielder: str) -> str:
-        """Add a weapon to its wielder's weapons (next free slot, next order number, level 1)."""
+        """Add a weapon to its wielder's weapons (next free slot, next order number, level 1). A one-of-a-kind weapon
+        the hero already owns (UNIQUE_WEAPONS) comes as another of the hero's weapons instead."""
         hero = wielder if wielder in S.HERO_SLOTS else "Link"
         kinds = self.hero_weapons(hero)
+        self.last_given = name  # (the weapon that really went in: delivery counts it as handed out)
+        if name in UNIQUE_WEAPONS and set(S.WEAPON_KINDS[name]) & set(kinds):
+            other = unique_replacement(name, sum(1 for k in kinds if k))
+            return f"{name} (already owned): " + self.give_weapon(other, hero)
         if 0 not in kinds:
             return f"{name}: {hero}'s weapon storage is full"
         slot = kinds.index(0)
@@ -636,6 +668,35 @@ class LiveGame:
             return (True if S.WEAPON_KINDS[name][0] in kinds_now else None), f"{hero}'s slot {slot} holds kind {kinds_now[slot]}"
         self.expect("Weapon given", check, weapon=name, hero=hero, slot=slot)
         return f"{name} for {hero}"
+
+    def dedupe_unique_weapons(self) -> list[tuple[str, str, str]]:
+        """Only one Master Sword (Link) and one Bow of Light (Zelda) at a time (user, 2026-12-17): when a hero holds
+        two (a story reward after the item, or the other way round), the better copy (level, then experience) stays and
+        each other copy becomes another of the hero's weapons at level 1. Returns (weapon, new weapon, hero) per change."""
+        changed = []
+        bases = self._weapon_pools()
+        for name, hero in UNIQUE_WEAPONS.items():
+            start = S.HERO_SLOTS[hero] * WEAPONS_PER_HERO * WEAPON_RECORD
+            blob = self.g.read(bases[0] + start, WEAPONS_PER_HERO * WEAPON_RECORD)
+            if blob is None:
+                raise HookError("weapon pool unreadable")
+            recs = [blob[i * WEAPON_RECORD:(i + 1) * WEAPON_RECORD] for i in range(WEAPONS_PER_HERO)]
+            copies = [i for i, r in enumerate(recs) if struct.unpack_from("<H", r, WEAPON_KIND)[0] in S.WEAPON_KINDS[name]]
+            if len(copies) < 2:
+                continue
+            keep = max(copies, key=lambda i: (recs[i][WEAPON_LEVEL], struct.unpack_from("<I", recs[i], WEAPON_XP)[0], -i))
+            for i in copies:
+                if i == keep:
+                    continue
+                other = unique_replacement(name, i)
+                record = bytearray(WEAPON_RECORD)
+                record[0:4] = recs[i][0:4]  # the game's order number stays
+                struct.pack_into("<H", record, WEAPON_KIND, S.WEAPON_KINDS[other][0])
+                record[WEAPON_OLD_BYTE] = 1
+                for base in bases:
+                    self._write(base + start + i * WEAPON_RECORD, bytes(record))
+                changed.append((name, other, hero))
+        return changed
 
     def give_starter_weapon(self, character: str) -> bool:
         """Give a hero who owns no weapon their basic one, laid out the way the game stores a weapon reward

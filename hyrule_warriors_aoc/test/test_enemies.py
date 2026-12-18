@@ -302,3 +302,16 @@ class MixEnemyTiersTests(unittest.TestCase):
                 old, new = words[2 * row] & 0xFFFF, words[2 * row] >> 16
                 if words[2 * row] and new != old:  # (a DLC-only unit left as it is may still get new escorts)
                     self.assertNotIn(new, DLC_ONLY)
+
+
+class EscortAlliesTests(unittest.TestCase):
+    def test_princess_and_the_king_allies_never_change(self) -> None:
+        """EX The Princess and the King (record 305): its allies must follow you to marked spots (user, 2026-12-17)."""
+        allies = {r for r, _u, _c in ALLY_ROWS[305]}
+        self.assertTrue(allies)
+        for mode in ("shuffled", "randomized"):
+            for seed in ("s", "t", "u", "v"):
+                changed = set(changes(305, "vanilla", seed, mode))
+                self.assertFalse(changed & allies)
+                self.assertTrue(set(changes(305, mode, seed, mode)) - allies)  # its enemies still change
+        self.assertTrue(set(changes(304, "vanilla", "s", "randomized")))  # other missions' allies still change

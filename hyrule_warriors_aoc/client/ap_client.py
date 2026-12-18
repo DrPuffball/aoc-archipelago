@@ -30,7 +30,7 @@ from ..data import GAME_NAME
 from ..world import WORLD_VERSION
 from .bridge import PROTOCOL_VERSION, GameBridge
 from .overlay import Overlay
-from .session import Session, make_notice, title_info
+from .session import Session, item_tag, make_notice, title_info
 
 PROBE_LOGGER = "AoCProbe"  # research probe lines (its own client tab when the probe is on)
 probe_logger = logging.getLogger(PROBE_LOGGER)
@@ -782,6 +782,13 @@ class AoCContext(CommonContext):
                 self._audit({"finding": "delivered", "done": done})
             self._sync_heroes()
             self._cap_levels()
+            for name, other, hero in self.live.dedupe_unique_weapons():  # one Master Sword / Bow of Light at a time
+                given = self.delivery.state.setdefault("weapons_given", {})
+                given[other] = given.get(other, 0) + 1  # (the swapped copy is no weapon found: no check for it)
+                self.delivery.save_state()
+                line = f"{hero} can hold one {name}: the second became {other}"
+                logger.info("%s.", line)
+                self.overlay.show(line)
             if self.delivery.state.get("primed") is False:  # a fresh starter save: every hero gets a weapon and stats
                 self._prime_heroes()
             if self.session.story_party_free:
@@ -1415,7 +1422,7 @@ class AoCContext(CommonContext):
         # Always forward the raw names too: filler (rupees, materials, meals) is applied game-side.
         await self.bridge.send({"type": "items_received", "items": names})
         notices = [
-            make_notice("received", item=text, me=self.player_names.get(self.slot, ""),
+            make_notice("received", item=text + item_tag(item.flags), me=self.player_names.get(self.slot, ""),
                         player=self.player_names.get(item.player, "") if item.player != self.slot else "")
             for item, text in zip(new, shown)
         ]
@@ -1516,11 +1523,11 @@ class AoCContext(CommonContext):
             return
         item_name = self.item_names.lookup_in_game(item.item, self.slot_info[receiver].game)
         if kind == "ItemSend" and item.player == self.slot and receiver != self.slot:
-            notice = make_notice("sent", item=item_name, player=self.player_names.get(receiver, ""),
+            notice = make_notice("sent", item=item_name + item_tag(item.flags), player=self.player_names.get(receiver, ""),
                                  me=self.player_names.get(self.slot, ""))
         elif kind == "Hint" and not args.get("found") and receiver == self.slot:
             location = self.location_names.lookup_in_game(item.location, self.slot_info[item.player].game)
-            notice = make_notice("hint", item=item_name, location=location)
+            notice = make_notice("hint", item=item_name + item_tag(item.flags), location=location)
         else:
             return
         self._notice(notice["text"])

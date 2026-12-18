@@ -651,6 +651,9 @@ rocks are in no text, wiki objective list or message).
   set to 2.0 = vanilla) and removes the `ucvtf`. The 52 integer users (counters, compares) keep `steps`.
 - About 28 sites read the cap float as the frame length (1/fps). Pointing them at another float hung loads (the frame
   limiter is among them), so the client keeps the cap at min(mode cap, reached fps x 1.06 + 2) instead.
+  The limiter is the one read in the function at text 0x8c5fc0 (1/cap). The other 26 readers (UI layout
+  animations, menu and effect timers) can take the real frame length while the limiter keeps the padded cap;
+  with the padded cap alone those timers run about 3-6% slow when paced [found by bisection, 2026-12-16].
 - The client's pacer (client/framerate.py), per drawn frame: integer steps from the real time owed, the float step
   from the frame length plus a correction from its own ledger, the cap as above. Speed measured 1.00 at 30, 60, 120
   and unlimited (about 44-57 frames/s on the test PC). Cutscenes and menus (clock frozen > 0.3 s) and the world map
@@ -775,6 +778,12 @@ rocks are in no text, wiki objective list or message).
   2026-11-19) - it already follows the frame step.
 - In-engine story cutscenes: kids timelines ("kids::timeline::*", "mud::from_kidshost::UpdateTimelineList" in
   rodata); the per-frame advance is not found yet (needs a replayable cutscene to watch).
+- Movie playback follows its own clock [measured 2026-12-15]: the VP9 decoder is fed 30 frames per second whether
+  the game draws 30 or ~112 frames per second (with the frame step paced to real time), so pre-rendered movies keep
+  their speed at any frame rate. The mission preview clips on the world map are `movie/Stage_Intro_Sxxx.webm`.
+- World map at a higher frame rate with the frame step paced to real time [2026-12-15]: the pulse of the selected
+  marker keeps its period (1.58 s at 30, 1.60 s at ~110 frames per second). main+0x277DBA0 is a float copy of the
+  frames-drawn count (written twice per frame by the function at text 0x887810); no reads of it were seen on the map.
 - The remaining frame-rate item: computing the frame step inside the game (an injected code module) so it works
   without the client - deferred by the user until the FPS bugs are done.
 

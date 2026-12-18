@@ -568,6 +568,46 @@ class WeaponItemTests(unittest.TestCase):
         count = self.fake.read(self.game._hero_addr("Sidon") - 4, 4)
         self.assertEqual(count, struct.pack("<I", 1))
 
+    def test_second_master_sword_comes_as_another_weapon(self) -> None:
+        """One Master Sword / Bow of Light per hero (user, 2026-12-17)."""
+        ms = L.WEAPON_KINDS["Master Sword"][0]
+        self.assertEqual(self.game.give_weapon("Master Sword", "Link"), "Master Sword for Link")
+        self.assertEqual(self.game.last_given, "Master Sword")
+        text = self.game.give_weapon("Master Sword", "Link")
+        self.assertTrue(text.startswith("Master Sword (already owned): "), text)
+        self.assertNotEqual(self.game.last_given, "Master Sword")
+        self.assertEqual(self.game.hero_weapons("Link").count(ms), 1)
+        self.assertEqual(self.game.weapon_counts()[self.game.last_given], 1)
+
+    def test_two_copies_keep_the_better_one(self) -> None:
+        from ..client import live_hook as H
+        bow = L.WEAPON_KINDS["Bow of Light"][0]
+        self.game.give_weapon("Bow of Light", "Zelda")
+        self.assertEqual(self.game.dedupe_unique_weapons(), [])
+        base = self.game._weapon_pools()[0] + L.HERO_SLOTS["Zelda"] * H.WEAPONS_PER_HERO * H.WEAPON_RECORD
+        kinds = self.game.hero_weapons("Zelda")
+        first = kinds.index(bow)
+        second = kinds.index(0)  # a second copy, as a story reward would add it, at a higher level
+        record = bytearray(H.WEAPON_RECORD)
+        struct.pack_into("<H", record, H.WEAPON_KIND, bow)
+        record[H.WEAPON_LEVEL] = 4
+        for pool in self.game._weapon_pools():
+            self.fake.put(pool + second * H.WEAPON_RECORD + base - self.game._weapon_pools()[0], bytes(record))
+        changed = self.game.dedupe_unique_weapons()
+        self.assertEqual(len(changed), 1)
+        name, other, hero = changed[0]
+        self.assertEqual((name, hero), ("Bow of Light", "Zelda"))
+        kinds = self.game.hero_weapons("Zelda")
+        self.assertEqual(kinds[second], bow)  # the level-5 copy stays
+        self.assertEqual(kinds[first], L.WEAPON_KINDS[other][0])
+        self.assertNotIn(other, ("Master Sword", "Bow of Light"))
+        self.assertEqual(self.game.dedupe_unique_weapons(), [])
+
+    def test_filler_weapons_are_never_one_of_a_kind(self) -> None:
+        from ..client.delivery import extra_weapon
+        picks = {extra_weapon({"Link", "Zelda"}, k) for k in range(400)}
+        self.assertFalse(picks & {"Master Sword", "Bow of Light"})
+
     def test_unique_weapons_are_mapped(self) -> None:
         for name in ("Master Sword", "Bow of Light", "Serene Champion's Spear", "Steadfast Champion's Greatsword",
                      "Soaring Champion's Bow", "Nimble Champion's Sword", "Master Cycle"):
@@ -1225,3 +1265,34 @@ class DlcWeaponFailsafeTests(unittest.TestCase):
             done = dv.apply(["Weapon: Swords of Ferocity", "Weapon: Zora Spear"], {"Sooga", "Mipha"}, live)
             self.assertEqual([n for n, _ in live.given], ["Zora Spear"])  # the DLC hero's weapon is left out
             self.assertTrue(any("skipped" in d for d in done))
+
+
+class WeaponQueueTests(unittest.TestCase):
+    """A weapon received while the hero's bag is full waits for room (user, 2026-12-17)."""
+
+    def test_full_bag_queues_then_gives(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from ..client import delivery as D
+
+        class Target:
+            room = False
+            def __init__(self): self.given = []
+            def weapon_room(self, hero): return self.room or hero != "Link"
+            def give_weapon(self, name, wielder): self.given.append(name); return f"{name} for {wielder}"
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(D, "STATE_DIR", Path(tmp)):
+            d = D.Delivery("seed", "slot")
+            t = Target()
+            items = ["Weapon: Boko Club", "Weapon: Sacred Bow"]
+            done = d.apply(items, {"Link", "Zelda"}, t)
+            self.assertEqual(t.given, ["Sacred Bow"])  # Zelda's bag has room: only Link's weapon waits
+            self.assertIn("Boko Club", d.state["weapon_queue"])
+            self.assertTrue(any("waits" in line for line in done))
+            self.assertEqual(d.apply(items, {"Link", "Zelda"}, t), [])  # still full: nothing new
+            t.room = True
+            done = d.apply(items, {"Link", "Zelda"}, t)
+            self.assertEqual(t.given, ["Sacred Bow", "Boko Club"])
+            self.assertEqual(d.state["weapon_queue"], [])
+            self.assertEqual(d.state["weapons_given"].get("Boko Club"), 1)

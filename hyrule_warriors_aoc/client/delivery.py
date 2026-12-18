@@ -135,6 +135,7 @@ class Delivery:
         self.state["progress"] = sorted(set(self.state.get("progress", ())) & cleared)
         self.state["applied"] = 0
         self.state["weapons_given"] = {}
+        self.state["weapon_queue"] = []
         self.state["caught_up"] = []
         self.note(["New Game: received items will be given again"])
         self.save_state()
@@ -149,6 +150,7 @@ class Delivery:
         new = items[self.state["applied"]:]
         done: list[str] = []
         end = len(items)
+        queue_changed = self._give_queued(target, done)
         for k, name in enumerate(new, start=self.state["applied"]):
             if (name.startswith(WEAPON_PREFIX) or name in WEAPON_BUNDLES or name in RESEARCH_BY_ITEM) \
                     and not hasattr(target, "give_weapon"):
@@ -181,21 +183,60 @@ class Delivery:
                         weapons = [w for w in weapons
                                    if WEAPON_BY_NAME[w].character not in DLC_CHARACTERS and not WEAPON_BY_NAME[w].dlc]
                 for weapon in weapons:
-                    results.append(target.give_weapon(weapon, WEAPON_BY_NAME[weapon].character))
+                    hero = WEAPON_BY_NAME[weapon].character
+                    if any(WEAPON_BY_NAME[w].character == hero for w in self.state.get("weapon_queue", ())) \
+                            or not self._room(target, hero):
+                        # the bag is full (or weapons wait already, which keep their order): it comes once there is room
+                        self.state.setdefault("weapon_queue", []).append(weapon)
+                        results.append(f"{weapon} waits: {hero}'s weapons are full (it comes once there is room)")
+                        queue_changed = True
+                        continue
+                    results.append(target.give_weapon(weapon, hero))
+                    actual = getattr(target, "last_given", None)  # (a one-of-a-kind already owned: another weapon)
+                    actual = actual if isinstance(actual, str) and actual in WEAPON_BY_NAME else weapon
                     given = self.state.setdefault("weapons_given", {})
-                    given[weapon] = given.get(weapon, 0) + 1
+                    given[actual] = given.get(actual, 0) + 1
                 if results:
                     done.append(f"{name}: {', '.join(results)}" if name in WEAPON_BUNDLES else results[0])
-        if end > self.state["applied"]:
-            self.state["applied"] = end
+        if end > self.state["applied"] or queue_changed:
+            self.state["applied"] = max(end, self.state["applied"])
             self.note(done)
             self.save_state()
         return done
 
+    @staticmethod
+    def _room(target: Target, hero: str) -> bool:
+        room = getattr(target, "weapon_room", None)
+        return True if not callable(room) else room(hero) is not False
+
+    def _give_queued(self, target: Target, done: list[str]) -> bool:
+        """Weapons that waited for room in a full bag (in order; one hero's full bag holds back only that hero's)."""
+        queue = self.state.get("weapon_queue") or []
+        if not queue or not hasattr(target, "give_weapon"):
+            return False
+        left, full = [], set()
+        for weapon in queue:
+            hero = WEAPON_BY_NAME[weapon].character
+            if hero in full or not self._room(target, hero):
+                full.add(hero)
+                left.append(weapon)
+                continue
+            text = target.give_weapon(weapon, hero)
+            actual = getattr(target, "last_given", None)
+            actual = actual if isinstance(actual, str) and actual in WEAPON_BY_NAME else weapon
+            given = self.state.setdefault("weapons_given", {})
+            given[actual] = given.get(actual, 0) + 1
+            done.append(f"{text} (it waited for room)")
+        if len(left) == len(queue):
+            return False
+        self.state["weapon_queue"] = left
+        return True
+
 
 def extra_weapon(heroes: set[str], seed: int) -> str | None:
     """The weapon an Extra Weapon item gives: a base-game weapon of one of your heroes, the same for the same item."""
-    choices = sorted(w.name for w in WEAPONS if not w.dlc and w.character in heroes and w.name in WEAPON_KINDS)
+    choices = sorted(w.name for w in WEAPONS if not w.dlc and w.character in heroes and w.name in WEAPON_KINDS
+                     and w.name not in ("Master Sword", "Bow of Light"))  # one-of-a-kind: never a filler weapon
     return random.Random(seed).choice(choices) if choices else None
 
 

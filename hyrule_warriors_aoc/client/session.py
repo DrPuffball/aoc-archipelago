@@ -72,6 +72,13 @@ def game_text(text: str, limit: int = NOTICE_MAX) -> str:
     return out if len(out) <= limit else out[: limit - 3].rstrip() + "..."
 
 
+def item_tag(flags: int) -> str:
+    """What kind of item it is, for notices (Discord request 2026-12-15: tell traps and progression apart in game):
+    Archipelago's item flags 1 progression, 2 useful, 4 trap."""
+    flags = int(flags or 0)
+    return " [Trap]" if flags & 4 else " [Progression]" if flags & 1 else " [Useful]" if flags & 2 else ""
+
+
 def make_notice(kind: str, **fields: str) -> dict[str, Any]:
     """
     A structured on-screen message for the hook. `text` is a ready one-liner; the parts (item, player, location) let

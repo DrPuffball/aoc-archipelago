@@ -1610,3 +1610,17 @@ class CollectedChecksOpenNothingSideTests(WorldTestBase):
         self.assertFalse(any(session.played(m) for m in session.mission_ids))
         if not opened_quests:
             self.assertEqual(after[0], before[0])
+
+
+class ItemTagTests(unittest.TestCase):
+    """Notices say what kind of item it is (Discord request 2026-12-15)."""
+
+    def test_tags(self) -> None:
+        from ..client.session import item_tag, make_notice
+        self.assertEqual(item_tag(1), " [Progression]")
+        self.assertEqual(item_tag(2), " [Useful]")
+        self.assertEqual(item_tag(4), " [Trap]")
+        self.assertEqual(item_tag(5), " [Trap]")
+        self.assertEqual(item_tag(0), "")
+        text = make_notice("sent", item="Hookshot" + item_tag(1), player="Friend", me="Me")["text"]
+        self.assertEqual(text, "Me sent Hookshot [Progression] to Friend")
