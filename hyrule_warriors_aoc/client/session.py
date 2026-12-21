@@ -688,6 +688,11 @@ class Session:
             from ..data_save import QUEST_STATE_IDS
             for q in QUEST_STATE_IDS:
                 states.setdefault(q, -1)
+            # start_with_trackers marks The Treasure Hunter's Technique done (its trackers need it), and done quests
+            # show on the map: a plain map quest, no service, so it stays hidden here too (user, 2026-12-20). Its
+            # combo reward follows the items anyway (set_upgrade_levels).
+            if states.get("The Treasure Hunter's Technique") == 3:
+                states["The Treasure Hunter's Technique"] = -1
         if not self.include_dlc:  # no Expansion Pass in the game (drop_dlc): its quests are never touched
             states = {q: v for q, v in states.items() if not q.startswith("EX ")}
         return states

@@ -1624,3 +1624,17 @@ class ItemTagTests(unittest.TestCase):
         self.assertEqual(item_tag(0), "")
         text = make_notice("sent", item="Hookshot" + item_tag(1), player="Friend", me="Me")["text"]
         self.assertEqual(text, "Me sent Hookshot [Progression] to Friend")
+
+
+class HostLabelTests(unittest.TestCase):
+    """Messages name where the game runs: Ryujinx, Eden or the PC port (user, 2026-12-21)."""
+
+    def test_labels(self) -> None:
+        from types import SimpleNamespace
+        from ..client.ap_client import host_label
+        class FastmemGuest: pass
+        class Guest: pass
+        self.assertEqual(host_label(SimpleNamespace(host="Native", g=FastmemGuest())), "the PC port")
+        self.assertEqual(host_label(SimpleNamespace(host="Eden", g=FastmemGuest())), "Eden")
+        self.assertEqual(host_label(SimpleNamespace(host=None, g=FastmemGuest())), "Eden")
+        self.assertEqual(host_label(SimpleNamespace(host=None, g=Guest())), "Ryujinx")

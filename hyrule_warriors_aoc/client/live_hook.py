@@ -42,6 +42,8 @@ def unique_replacement(name: str, salt: int) -> str:
     return random.Random(f"{name}:{salt}").choice(choices)
 
 
+# game heap pointers: Eden / Ryujinx 0x10_0000_0000.. (seen), the native port 0x1_0000_0000.. (native_port HEAP_BASE)
+HEAP_LO, HEAP_HI = 0x1_0000_0000, 0x24_0000_0000
 # Mid-mission character lines [found 2026-11-28 on Eden, pointer scan from the loaded tables]: [DIALOGUE] + 0x340/0x348/
 # 0x350 -> the three battle-chatter tables' holders, [[DIALOGUE] + 0x58] + 0x110 -> the mission's own lines; a holder's
 # +0x30 is the table's first row (the 16-byte header sits before it). Table format: client/text_mod.py.
@@ -232,6 +234,7 @@ PartyHero = tuple[int, float, float, float, float]  # (party slot, x, y, z, head
 
 class LiveGame:
     def __init__(self, guest: Guest) -> None:
+        self.host: str | None = None  # "Ryujinx", "Eden" or "Native" (the PC port), set by find()
         self.g = guest
         self._rods_held: dict[int, int] = {}  # rod slot -> uses to give back when its item arrives mid-mission
         self._rod_pouch = 0
@@ -243,16 +246,21 @@ class LiveGame:
 
     @classmethod
     def find(cls) -> "LiveGame | None":
-        """Attach to the first emulator (Ryujinx or Eden) that is running Age of Calamity with a save loaded."""
+        """Attach to the first emulator (Ryujinx or Eden) or the PC port that is running Age of Calamity with a save loaded."""
         for pid, emulator in emulator_processes():
             try:
                 proc = Process(pid)
             except OSError:
                 continue
-            guest = Guest.attach(proc) if emulator == "Ryujinx" else \
-                FastmemGuest.attach(proc, MANAGER - MODULE_BASE, lambda g: cls(g).save_ok())
+            if emulator == "Native":
+                from .ryujinx import native_guest
+                guest = native_guest(proc, pid)
+            else:
+                guest = Guest.attach(proc) if emulator == "Ryujinx" else \
+                    FastmemGuest.attach(proc, MANAGER - MODULE_BASE, lambda g: cls(g).save_ok())
             if guest:
                 game = cls(guest)
+                game.host = emulator
                 if game.loaded():
                     return game
             proc.close()
@@ -905,7 +913,7 @@ class LiveGame:
         char = self._battle_character()
         raw = self.g.read(BATTLE, 8)
         holder = struct.unpack("<Q", raw)[0] if raw else 0
-        if not char or not 0x10_0000_0000 <= holder < 0x24_0000_0000:
+        if not char or not HEAP_LO <= holder < HEAP_HI:
             return None
         raw = self.g.read(char, 4)
         me = struct.unpack("<I", raw)[0] if raw and len(raw) == 4 else PARTY_SIZE
@@ -1336,7 +1344,7 @@ class LiveGame:
         def ptr(va: int) -> int | None:
             raw = self.g.read(va, 8)
             v = struct.unpack("<Q", raw)[0] if raw else 0
-            return v if 0x10_0000_0000 <= v < 0x24_0000_0000 else None
+            return v if HEAP_LO <= v < HEAP_HI else None
         holder = ptr(BATTLE)
         player = ptr(holder + BATTLE_PLAYER) if holder else None
         char = ptr(player + BATTLE_CHARACTER) if player else None
@@ -1410,7 +1418,7 @@ class LiveGame:
         def ptr(va: int) -> int | None:
             raw = self.g.read(va, 8)
             v = struct.unpack("<Q", raw)[0] if raw else 0
-            return v if 0x10_0000_0000 <= v < 0x24_0000_0000 else None
+            return v if HEAP_LO <= v < HEAP_HI else None
         holder = ptr(BATTLE)
         player = ptr(holder + BATTLE_PLAYER) if holder else None
         pouch = ptr(player + ROD_POUCH) if player else None

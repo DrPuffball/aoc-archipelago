@@ -132,7 +132,7 @@ ACTION_HELP = {
     "/gathered": "Material and enemy checks: your totals gathered / defeated so far and the next count each needs.",
     "/sync_saves": "Copy this seed's newest save to the other emulator (Ryujinx <-> Eden) now. The other emulator's "
                    "save is backed up first.",
-    "/emulator_folder": "Show where the client looks for your Ryujinx and Eden saves, and the saves it found.",
+    "/emulator_folder": "Show where the client looks for your Ryujinx, Eden and PC port saves, and the saves it found.",
     "/export_mod": "Save the Archipelago game mod (needed for the enemy randomizer, rune items, XP and DeathLink) to "
                    "AoC_Archipelago/game_mod with how to install it by hand, if the client can't put it in your "
                    "emulator itself.",
@@ -213,6 +213,7 @@ def option_state(ctx: Any) -> dict[str, Any]:
         "held": len(getattr(ctx, "_held", None) or ()),
         "ryujinx_folder": settings.get("ryujinx_folder") or "",
         "eden_folder": settings.get("eden_folder") or "",
+        "native_folders": ", ".join(settings.get("native_folders") or ()),
     }
 
 
@@ -396,7 +397,8 @@ def build_options_tab(manager) -> Any:
                 buttons[text].disabled = off
         status.text = status_text(state)
         folder_label.text = (f"Ryujinx: {state['ryujinx_folder'] or 'found by itself'}   |   "
-                             f"Eden: {state['eden_folder'] or 'found by itself'}")
+                             f"Eden: {state['eden_folder'] or 'found by itself'}"
+                             + (f"   |   PC port: {state['native_folders']}" if state.get("native_folders") else ""))
 
     def on_mouse(_window, pos) -> None:
         if help_line.get_root_window() is None:  # another tab is showing

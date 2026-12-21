@@ -140,6 +140,14 @@ LAB_MISSION_RECORD, LAB_GUARDIAN = 2, "Guardian"  # Road to the Ancient Lab (kee
 # Missions whose allies always stay as they are: they must follow you to marked spots, and an ally turned into some
 # other unit type can't (user, 2026-12-17: EX The Princess and the King, record 305, its captains and soldiers).
 KEEP_ALLY_RECORDS = frozenset({305})
+# Enemy rows that always stay as they are: units the mission script spawns mid-mission (unit-table column 2 != 0) in
+# missions where the script needs them - a randomized one never appeared and the mission locked up (user, 2026-12-20):
+# Water and Fire (record 18: the enemies you defeat to break the malice eyes) and The Future of Hyrule (record 28: the
+# four Blights, Harbinger Ganon and the rest that spawn there; Calamity Ganon follows keep_final_boss). Most mid-mission spawns elsewhere change without trouble.
+KEEP_ENEMY_ROWS = {
+    18: frozenset({17, 18, 19, 21, 46, 47, 64, 65, 78, 79}),
+    28: frozenset({20, 21, 22, 23, 24, 25, 26, 27, 29, 36, 86, 87, 88}),
+}
 
 
 def table(record: int, mode: str, seed: str, ally_mode: str = "vanilla", keep_final_boss: bool = True,
@@ -157,6 +165,8 @@ def table(record: int, mode: str, seed: str, ally_mode: str = "vanilla", keep_fi
         if side == "ally" and record in KEEP_ALLY_RECORDS:
             continue
         for row, unit, cls in rows.get(record, ()):
+            if side == "enemy" and row in KEEP_ENEMY_ROWS.get(record, ()):
+                continue
             if keep_final_boss and record == FINAL_MISSION_RECORD and POOL[unit][0] == FINAL_BOSS:
                 continue
             if keep_lab_guardian and side == "enemy" and record == LAB_MISSION_RECORD and POOL[unit][0] == LAB_GUARDIAN:

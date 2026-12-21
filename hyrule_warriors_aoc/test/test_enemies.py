@@ -315,3 +315,18 @@ class EscortAlliesTests(unittest.TestCase):
                 self.assertFalse(changed & allies)
                 self.assertTrue(set(changes(305, mode, seed, mode)) - allies)  # its enemies still change
         self.assertTrue(set(changes(304, "vanilla", "s", "randomized")))  # other missions' allies still change
+
+
+class ScriptSpawnTests(unittest.TestCase):
+    def test_script_spawned_enemies_never_change(self) -> None:
+        """Water and Fire's malice-eye enemies and The Future of Hyrule's Blights (user, 2026-12-20)."""
+        for record, rows in E.KEEP_ENEMY_ROWS.items():
+            self.assertTrue(rows <= {r for r, _u, _c in MISSION_ROWS[record]})
+            for mode in ("shuffled", "randomized"):
+                for seed in ("s", "t", "u", "v", "w"):
+                    changed = set(changes(record, mode, seed))
+                    self.assertFalse(changed & rows)
+                    self.assertTrue(changed)  # the rest of the mission still changes
+        blights = {r for r, u, _c in MISSION_ROWS[28] if POOL[u][0].endswith("blight Ganon")}
+        self.assertEqual(len(blights), 4)
+        self.assertTrue(blights <= E.KEEP_ENEMY_ROWS[28])

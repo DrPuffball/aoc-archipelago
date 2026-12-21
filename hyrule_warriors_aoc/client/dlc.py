@@ -66,7 +66,7 @@ def missing_waves(data_dirs: list[str] | None = None, eden_roots: list[str] | No
     if data_dirs is None and eden_roots is None:
         from .savewatch import eden_data_roots
         running = {name for _, name in emulator_processes()}
-        if len(running) != 1:
+        if len(running) != 1 or running == {"Native"}:
             return None
         sources = [("Eden", eden_data_roots())] if running == {"Eden"} else [("Ryujinx", ryujinx_data_dirs())]
     else:

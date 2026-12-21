@@ -10,6 +10,16 @@ from ..data import MISSIONS
 from ..data_challenges import DLC_STORY_MISSIONS
 
 
+class StoryOnlyTrackersTests(WorldTestBase):
+    """start_with_trackers in Story Only: The Treasure Hunter's Technique stays off the map (user, 2026-12-20)."""
+    game = "Hyrule Warriors Age of Calamity"
+    options = {"game_mode": "story_only", "mission_unlocks": "story_order", "start_with_trackers": True}
+
+    def test_tracker_quest_hidden(self) -> None:
+        session = Session(json.loads(json.dumps(self.world.fill_slot_data())))
+        self.assertEqual(session.quest_states()["The Treasure Hunter's Technique"], -1)
+
+
 class StoryOnlyTests(WorldTestBase):
     game = "Hyrule Warriors Age of Calamity"
     options = {"game_mode": "story_only", "mission_unlocks": "story_order"}

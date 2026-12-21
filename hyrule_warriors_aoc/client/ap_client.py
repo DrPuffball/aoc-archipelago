@@ -61,6 +61,17 @@ TIP_SECONDS = 30  # how long a banner tip (what to do next) stays on the map
 TITLE_HINT_SECONDS = 120  # the game is up but unreadable this long: from "pick Continue" to "see the client window"
 
 
+HOST_LABELS = {"Native": "the PC port"}
+NATIVE_MOD_HELP = ("the PC port builds the game mod in when it is built: rebuild the port (build_port.py) after a "
+                   "client update")
+
+
+def host_label(live) -> str:
+    """Where the game runs, for messages: Ryujinx, Eden or the PC port."""
+    host = getattr(live, "host", None) or ("Eden" if type(live.g).__name__ == "FastmemGuest" else "Ryujinx")
+    return HOST_LABELS.get(host, host)
+
+
 class AoCCommandProcessor(ClientCommandProcessor):
     ctx: AoCContext
 
@@ -68,16 +79,17 @@ class AoCCommandProcessor(ClientCommandProcessor):
         """Quick health check: is the game hook connected, and is it in sync with this seed?"""
         ctx = self.ctx
         if ctx.live:
-            self.output(f"Connected to the game in {'Eden' if type(ctx.live.g).__name__ == 'FastmemGuest' else 'Ryujinx'} (live)." + ("" if ctx.session else " Connect to your slot next."))
+            self.output(f"Connected to the game ({host_label(ctx.live)}, live)." + ("" if ctx.session else " Connect to your slot next."))
             if ctx.session:
                 try:
                     self.output(f"Rupees in game: {ctx.live.rupees()}; clears seen: {len(ctx._live_seen or ())}")
                 except Exception as e:  # mid-load: the hook reconnects on its own
                     self.output(f"Game is loading or changed ({e}); the client reconnects by itself.")
         elif not ctx.bridge.connected:
-            self.output("Game NOT connected. Start Age of Calamity in Ryujinx or Eden (only one open) and load your "
-                        "save; the client attaches by itself within a few seconds (Windows; Ryujinx: memory mode "
-                        "'Software'; Eden: CPU accuracy Unsafe or Auto).")
+            self.output("Game NOT connected. Start Age of Calamity in Ryujinx, Eden or the PC port (only one open) "
+                        "and load your save; the client attaches by itself within a few seconds (Windows; Ryujinx: "
+                        "memory mode 'Software'; Eden: CPU accuracy Unsafe or Auto; the PC port: connect in its "
+                        "Archipelago window first).")
         elif not ctx.session:
             self.output("Hook connected, but you are not connected to a multiworld slot yet.")
         else:
@@ -123,6 +135,9 @@ class AoCCommandProcessor(ClientCommandProcessor):
             ctx._find_save_path()
         self.output("Looking for Ryujinx data in: " + (", ".join(ryujinx_data_roots()) or "nothing found"))
         self.output("Looking for Eden data in: " + (", ".join(eden_data_roots()) or "nothing found"))
+        from .savewatch import native_save_dirs
+        if native_dirs := native_save_dirs():
+            self.output("PC port saves: " + ", ".join(native_dirs))
         found = find_save_files()
         self.output("Age of Calamity saves: " + (", ".join(found) or "none"))
 
@@ -279,7 +294,8 @@ class AoCCommandProcessor(ClientCommandProcessor):
                 self.output("The game runs an older Archipelago game mod: close the emulator, wait 10 seconds with "
                             "the client open (it updates the mod), then start the game again.")
             else:
-                self.output("The Archipelago game mod isn't loaded in the running game. Check: " + not_loaded_help()
+                self.output("The Archipelago game mod isn't loaded in the running game. Check: "
+                            + (NATIVE_MOD_HELP if getattr(self.ctx.live, "host", None) == "Native" else not_loaded_help())
                             + ".")
 
     def _cmd_deathlink(self, state: str = "") -> None:
@@ -501,7 +517,10 @@ class AoCContext(CommonContext):
 
         def _pacer_game():
             from .live_hook import LiveGame
-            return LiveGame.find() if sys.platform == "win32" else None
+            from .ryujinx import emulator_processes
+            if sys.platform != "win32" or {name for _, name in emulator_processes()} == {"Native"}:
+                return None   # the native port paces its own frame rate (aocport.ini fps, F7): two pacers would fight
+            return LiveGame.find()
         self.pacer = Pacer(_pacer_game, self.fps_pref or "60")  # frame rate (client/framerate.py), own thread
         self.pacer.pace_cutscenes = bool(load_settings().get("fps_cutscenes"))  # /fps_cutscenes (experimental)
         # (/fps_map removed for 0.9.92, user 2026-11-21: starting a mission from a paced world map soft-locked
@@ -518,6 +537,8 @@ class AoCContext(CommonContext):
         self._rewards_ok = True
         self._save_search_at = 0.0
         self._starter_check_at = 0.0
+        self._native_prepared: str | None = None  # a waiting native port's seed save, set up (_native_seed_save)
+        self._native_save: str | None = None  # this seed's save on the native port (saves/ap/<seed_slot>/svdt)
         self._rune_mod_check_at = 0.0
         self._rune_mod_error = False
         self._rune_mod_noted: bool | None = None  # rune mod seen active (True) / missing (False) in this game run
@@ -568,7 +589,14 @@ class AoCContext(CommonContext):
         self._start_save_link()
 
     def _find_save_path(self) -> None:
+        from .ryujinx import emulator_processes, native_waiting
         from .savewatch import find_save_files
+        if any(name == "Native" and native_waiting(pid) for pid, name in emulator_processes()):
+            return  # the native port at its connect window: _native_seed_save picks this seed's own save folder
+        if self._native_save:  # playing on the native port: only this seed's own folder (a New Game save appears there)
+            if os.path.exists(self._native_save):
+                self.set_save_path(self._native_save)
+            return
 
         found = find_save_files()
         if found:  # several Ryujinx profiles: the one this seed is played on, else the newest one no other seed owns
@@ -580,9 +608,10 @@ class AoCContext(CommonContext):
             from .ryujinx import emulator_processes
             running = {name for _, name in emulator_processes()}
 
+            from .savesync import emulator_of
+
             def rank(p: str) -> tuple[bool, float]:
-                emulator = "Eden" if os.sep + "eden" + os.sep in p.lower() else "Ryujinx"
-                return emulator in running, os.path.getmtime(p)
+                return emulator_of(p) in running, os.path.getmtime(p)
             self.set_save_path(max(mine or free or found, key=rank))
         else:
             logger.debug("No Age of Calamity save found yet; checking again shortly (live play works without it).")
@@ -593,7 +622,7 @@ class AoCContext(CommonContext):
                 self._no_save_since = -1.0  # said once
                 from .savewatch import ryujinx_data_roots
                 from .savewatch import eden_data_roots
-                logger.warning("No Age of Calamity save found (looked in: %s). Start the game once in Ryujinx or Eden. "
+                logger.warning("No Age of Calamity save found (looked in: %s). Start the game once in Ryujinx, Eden or the PC port. "
                                "If the emulator keeps its data somewhere else, use Pick emulator folder… in the "
                                "Options tab, or type /emulator_folder <folder> (the emulator's File menu opens it).",
                                ", ".join(ryujinx_data_roots() + eden_data_roots()) or "no emulator folder")
@@ -732,7 +761,7 @@ class AoCContext(CommonContext):
             self._dlc_failsafe()  # (now the emulator in use is known)
             logger.info("Connected to Age of Calamity in %s: story and challenge clears are sent the moment "
                         "they happen; Rupee Pouch, Material Bundle and Character XP Gift arrive in game.",
-                        "Eden" if type(self.live.g).__name__ == "FastmemGuest" else "Ryujinx")
+                        host_label(self.live))
         try:
             cleared = self._counted_clears() | self.live.completed_quests()
             self.session.game_done = set(cleared)  # random side unlocks open by this count
@@ -908,7 +937,7 @@ class AoCContext(CommonContext):
                 # (Discord report 2026-12-06: enemy rando silently off; the warning was only for shuffled rune items)
                 logger.warning("The Archipelago game mod isn't loaded in the running game, so the enemy and ally "
                                "randomizer, rune items, the XP multiplier and DeathLink deaths don't work yet. Check: %s.",
-                               not_loaded_help())
+                               NATIVE_MOD_HELP if getattr(self.live, "host", None) == "Native" else not_loaded_help())
                 self.overlay.show("Archipelago game mod not loaded: see the client window")
             runes = {} if mod else self.session.rune_flags()
             # The Battle of Hyrule Field's script switches the runes on itself before its last wave (the three moblins) and
@@ -1656,7 +1685,7 @@ class AoCContext(CommonContext):
         if not self._fps_cheat_checked:
             self._fps_cheat_checked = True
             from .framerate import fps_cheats
-            emulator = "Eden" if type(self.live.g).__name__ == "FastmemGuest" else "Ryujinx"
+            emulator = getattr(self.live, "host", None) or "Eden" if type(self.live.g).__name__ == "FastmemGuest" else "Ryujinx"
             if self.pacer.mode != "off" and (found := fps_cheats(emulator)):
                 logger.warning("A frame-rate cheat is installed (%s). It fights the client's frame rate control: turn "
                                "the cheat off in the emulator, or type /fps off to leave the frame rate to it.",
@@ -1768,11 +1797,98 @@ class AoCContext(CommonContext):
                 await self._on_game_message(m)
         if self.live is None and time.time() >= self._starter_check_at:
             self._starter_check_at = time.time() + (2 if self.save_belongs_elsewhere() else 10)  # (a quick reopen must not miss it)
+            self._native_seed_save()
             self._follow_emulator()
             self.maybe_install_starter()
             self.sync_saves()
+            self._release_native()
         if self.live is None:
             self._deliver_to_save_file()
+
+    def _native_seed_save(self) -> str | None:
+        """A native port waiting at its connect window: its saves are kept per seed and slot (<build>/saves/ap/
+        <seed_slot>/svdt). Make that this client's save path, applying what the player chose in the port's window
+        first (written into the wait file: reset=1 starts the seed over, import=<file> brings a save from elsewhere,
+        e.g. an emulator). A seed with no save yet gets the starter save's template, so the starter goes in before
+        the game boots. Returns the path, None when no port waits."""
+        from . import starter_save
+        from .delivery import STATE_DIR
+        from .ryujinx import NATIVE_WAIT, emulator_processes, exe_dir, native_waiting
+        if not self.delivery:
+            return None
+        me = self.delivery.state_file.stem
+        for pid, emulator in emulator_processes():
+            if emulator != "Native" or not native_waiting(pid):
+                continue
+            folder = exe_dir(pid)
+            if not folder:
+                continue
+            path = os.path.join(folder, "saves", "ap", me, "svdt")
+            if self._native_prepared == path:
+                return path
+            try:
+                with open(os.path.join(folder, NATIVE_WAIT), encoding="utf-8") as f:
+                    asks = dict(line.strip().split("=", 1) for line in f if "=" in line)
+            except OSError:
+                asks = {}
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            backups = STATE_DIR / "backups" / "native"
+            if os.path.exists(path) and (asks.get("reset") == "1" or asks.get("import")):
+                backups.mkdir(parents=True, exist_ok=True)
+                with open(path, "rb") as f:
+                    (backups / f"{me}_{time.strftime('%Y%m%d_%H%M%S')}.svdt").write_bytes(f.read())
+            if asks.get("import"):
+                try:
+                    with open(asks["import"], "rb") as f:
+                        data = f.read()
+                    starter_save.check_save(data)
+                    with open(path, "wb") as f:
+                        f.write(data)
+                    self._shelf().set_owner(path, me)
+                    logger.info("Native port: imported the save %s for this seed.", asks["import"])
+                except (OSError, starter_save.SaveFormatError) as e:
+                    logger.warning("Native port: the save to import can't be used (%s); keeping this seed's save.", e)
+            elif asks.get("reset") == "1":
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+                self.delivery.state.get("starter", {}).pop(path, None)
+                self._shelf().clear_owner(path)
+                logger.info("Native port: starting this seed over with a new save (the old one is in %s).", backups)
+            # No save yet: with the starter save option the template goes in (maybe_install_starter turns it into this
+            # seed's starter); without it the folder stays empty and the game makes a New Game save there.
+            # A missing save is always a new one (the folder deleted by hand counts too): forget that the starter went
+            # in and who owned the file, or maybe_install_starter keeps the raw template (Hyrule Field cleared).
+            if not os.path.exists(path) and self.session and self.session.starter_save:
+                self.delivery.state.get("starter", {}).pop(path, None)
+                self._shelf().clear_owner(path)
+                with open(path, "wb") as f:
+                    f.write(starter_save.template())
+            if os.path.exists(path):
+                self.set_save_path(path)
+            self._native_prepared = self._native_save = path
+            return path
+        return None
+
+    def _release_native(self) -> None:
+        """Let the waiting native port boot once this client has the seed's save in place (_native_seed_save, then a
+        starter pass): tell it the save folder (ap_ready) and delete its wait file."""
+        from .ryujinx import NATIVE_WAIT, emulator_processes, exe_dir
+        if not self.session or not self._native_prepared:
+            return
+        for pid, emulator in emulator_processes():
+            folder = exe_dir(pid) if emulator == "Native" else None
+            flag = os.path.join(folder, NATIVE_WAIT) if folder else None
+            if flag and os.path.exists(flag):
+                try:
+                    with open(os.path.join(folder, "ap_ready"), "w", encoding="utf-8") as f:
+                        f.write(f"save_dir={os.path.dirname(self._native_prepared)}\n")
+                    os.remove(flag)
+                    logger.info("Native port: your save is ready, starting the game.")
+                except OSError:
+                    pass
+        self._native_prepared = None
 
     def _several_emulators(self) -> bool:
         """More than one emulator is open (Ryujinx and Eden, or two of one): the client refuses to touch the game or
@@ -1784,9 +1900,10 @@ class AoCContext(CommonContext):
             return False
         if not self._several_noted:
             self._several_noted = True
+            names = ["the PC port" if n == "Native" else n for n in names]
             logger.warning("Several emulators are open (%s). The client leaves the game and your saves alone until "
                            "only one is open.", ", ".join(names))
-            self.overlay.show("Several emulators open: close all but one")
+            self.overlay.show("Several games open: close all but one")
         return True
 
     def _follow_emulator(self) -> None:
@@ -1838,7 +1955,10 @@ class AoCContext(CommonContext):
         from .ryujinx import FastmemGuest, Guest, Process, emulator_processes, game_in_window
         if game_in_window():
             return True
+        from .ryujinx import native_waiting
         for pid, emulator in emulator_processes():
+            if emulator == "Native" and native_waiting(pid):
+                continue  # the port waits at its connect window for this client: the save is still free to prepare
             try:
                 proc = Process(pid)
             except OSError:
@@ -1850,7 +1970,11 @@ class AoCContext(CommonContext):
                 age = proc.age_seconds()
                 if age is not None and age < EMULATOR_BOOT_SECONDS:
                     return True
-                if Guest.attach(proc) if emulator == "Ryujinx" else FastmemGuest.modules(proc):
+                if emulator == "Native":
+                    from .ryujinx import native_guest
+                    if native_guest(proc, pid):
+                        return True
+                elif Guest.attach(proc) if emulator == "Ryujinx" else FastmemGuest.modules(proc):
                     return True
             finally:
                 proc.close()
@@ -2314,10 +2438,16 @@ class AoCContext(CommonContext):
             self.overlay.set_banner("The client can't read the game: see the client window")
         if now - self._unreadable_since > 120 and not self._unreadable_warned:
             self._unreadable_warned = True
-            logger.warning("An emulator is running Age of Calamity but the client can't read the game. Check: (1) "
-                           "Ryujinx: Options > Settings > System > Memory Manager Mode = Software (then restart the "
-                           "game); Eden: CPU accuracy Unsafe or Auto; (2) the game is version 1.4.1 (the window title shows "
-                           "it); (3) a save is loaded (pick Continue). Tested on Ryujinx 1.3.3 and Eden 0.2.1.")
+            from .ryujinx import emulator_processes
+            if {name for _, name in emulator_processes()} == {"Native"}:
+                logger.warning("The PC port is running but the client can't read the game. Check: (1) a save is "
+                               "loaded (pick Continue); (2) the port was rebuilt after the last client update.")
+            else:
+                logger.warning("An emulator is running Age of Calamity but the client can't read the game. Check: (1) "
+                               "Ryujinx: Options > Settings > System > Memory Manager Mode = Software (then restart the "
+                               "game); Eden: CPU accuracy Unsafe or Auto; (2) the game is version 1.4.1 (the window "
+                               "title shows it); (3) a save is loaded (pick Continue). Tested on Ryujinx 1.3.3 and "
+                               "Eden 0.2.1.")
             self.overlay.show("Client can't read the game: see the client window")
 
     def save_belongs_elsewhere(self) -> str | None:
@@ -2394,6 +2524,9 @@ def launch(*launch_args: str) -> None:
     async def main(args) -> None:
         ctx = AoCContext(args.connect, args.password)
         ctx.auth = args.name
+        # (a reconnect clears auth and falls back to username: without it the client sat at "Enter slot name:" after
+        # the server dropped it once, and never reattached to the game; native port, 2026-12-13)
+        ctx.username = args.name
         await ctx.bridge.start()
         ctx._save_task = asyncio.create_task(ctx._save_loop(), name="SaveWatch")
         ctx.server_task = asyncio.create_task(server_loop(ctx), name="ServerLoop")
