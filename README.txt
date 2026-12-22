@@ -73,7 +73,8 @@ this apworld installed too. The defaults are the tested setup; the options most 
 - filler_weights: filler mix (default about 40% material bundles in three sizes).
 - sheikah_runes: shuffled (default; all four runes, Remote Bombs included, are items) | start_with_all | vanilla.
 - frame_rate (experimental): off (default, the game's own 30) | fps_60 | fps_120 | unlimited. Above 30 the game
-  stays at real speed however many frames your PC manages. Change it any time in the client's Options tab or with /fps.
+  stays at real speed however many frames your PC manages (unlimited goes up to 240). Change it any time in the
+  client's Options tab or with /fps. Eden and Ryujinx only: a native PC build of the game sets its own frame rate.
 - death_link: share deaths with the other players. A received death defeats your hero at once (the game's normal
   defeat menu, Restart Battle works).
 

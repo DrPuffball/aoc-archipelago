@@ -144,9 +144,14 @@ KEEP_ALLY_RECORDS = frozenset({305})
 # missions where the script needs them - a randomized one never appeared and the mission locked up (user, 2026-12-20):
 # Water and Fire (record 18: the enemies you defeat to break the malice eyes) and The Future of Hyrule (record 28: the
 # four Blights, Harbinger Ganon and the rest that spawn there; Calamity Ganon follows keep_final_boss). Most mid-mission spawns elsewhere change without trouble.
+# The Future of Hyrule, 2026-12-21: with only those rows kept the Blights still never came (the live table showed
+# them untouched; a unit placed from the start - hidden ones beside Astor and the Blights' spots - must set them off),
+# so every enemy there stays as it is except Calamity Ganon (keep_final_boss decides him).
+# Water and Fire, 2026-12-21: the same again (the malice-eye enemies still never came with only their rows kept), so
+# every enemy there stays as it is too.
 KEEP_ENEMY_ROWS = {
-    18: frozenset({17, 18, 19, 21, 46, 47, 64, 65, 78, 79}),
-    28: frozenset({20, 21, 22, 23, 24, 25, 26, 27, 29, 36, 86, 87, 88}),
+    18: frozenset(r for r, _u, _c in MISSION_ROWS.get(18, ())),
+    FINAL_MISSION_RECORD: frozenset(r for r, u, _c in MISSION_ROWS.get(FINAL_MISSION_RECORD, ()) if POOL[u][0] != FINAL_BOSS),
 }
 
 

@@ -252,6 +252,7 @@ speed whatever your PC draws, by choosing how many of the game's 1/60 s steps ea
 you get depends on your PC and emulator settings (resolution scale and GPU accuracy cost the most).
 In the client, the Options tab or `/fps 60`, `/fps 120`, `/fps unlimited`, `/fps off` or `/fps seed` change it for your game;
 `/fps` shows it. Remove other 60 FPS cheats for the game: they fight the client.
+These settings are for Eden and Ryujinx only. The PC port ignores them and sets its own frame rate in its Graphics menu.
 
 ## Rules of the story
 

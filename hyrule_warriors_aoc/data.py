@@ -319,6 +319,10 @@ def _build_weapons() -> list[Weapon]:
 
 WEAPONS: list[Weapon] = _build_weapons()
 WEAPON_BY_NAME = {w.name: w for w in WEAPONS}
+# Weapons that have a name in the game's text but no icon or model: never items, checks or fillers (user 2026-12-21:
+# "this blank ancient short sword ... doesn't have an icon or 3d model"). They stay in WEAPON_TABLE because item ids
+# follow its order; the client turns any that arrive (older seeds) or are already owned into another of the hero's weapons.
+NOT_IN_GAME_WEAPONS = frozenset({"Ancient Short Sword"})
 
 # ---------------------------------------------------------------------------------------
 # Upgrades. Counts are design choices set by options; what each does in game is defined by the

@@ -65,8 +65,8 @@ most people change:
   `start_with_all` or `vanilla`. Remote Bombs are needed to finish Revali, the Rito Warrior; Urbosa, the Gerudo Chief;
   and When Courage Fails; logic knows this and every other place a rune is required.
 - `frame_rate` (experimental): `off` (default, the game's own 30), `fps_60`, `fps_120` or `unlimited`. Above 30 the
-  game stays at real speed however many frames your PC manages. Change it any time in the client's Options tab or with
-  `/fps`.
+  game stays at real speed however many frames your PC manages (`unlimited` goes up to 240). Change it any time in the
+  client's Options tab or with `/fps`. Eden and Ryujinx only: a native PC build of the game sets its own frame rate.
 - `death_link`: share deaths with the other players. A received death defeats your hero at once (the game's normal
   defeat menu; Restart Battle works).
 
@@ -154,7 +154,7 @@ The full guide is `TROUBLESHOOTING.md`. The most common ones:
 - Shuffled runes, rods, instant DeathLink and the higher frame rates need the game mod (installed by the client).
   The Battle of Hyrule Field's moblins spawn without runes.
 - Frame rates above 30 are experimental: cutscenes and the world map stay at 30, and the pause menu does too
-  unless you switch it on in the Options tab; flurry rushes can feel a little off above 30. How many frames you get depends
+  unless you switch it on in the Options tab. How many frames you get depends
   on your PC (the emulated CPU is the usual limit). In Eden keep "Fast CPU time" off: it makes the game run fast.
 - A rod or apple found mid-mission shows in your item palette from the next mission on.
 - The Expansion Pass is on by default (include_dlc): the Guardian of Remembrance missions are story missions, EX

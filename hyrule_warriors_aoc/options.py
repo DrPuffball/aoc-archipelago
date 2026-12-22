@@ -1033,10 +1033,12 @@ class FrameRate(Choice):
 
     60, 120, Unlimited: draw up to that many frames a second while you play (cutscenes, menus and the world map stay at
     the game's own 30). The game advances its time in 1/60 s steps; the client chooses how many steps each drawn frame
-    takes, so a PC that draws 45 frames still plays at full speed, and above 60 some frames take none.
+    takes, so a PC that draws 45 frames still plays at full speed, and above 60 some frames take none. Unlimited goes up
+    to 240.
     Off: the game's own 30 FPS; the client leaves the frame rate alone (also what to pick with another frame-rate mod).
     Type "/fps 60", "/fps 120", "/fps unlimited", "/fps off" or "/fps seed" in the client (or use its Options tab) to
     change it for your own game.
+    Eden and Ryujinx only: the PC port ignores this and sets its own frame rate in its Graphics menu.
     """
 
     display_name = "Frame Rate"

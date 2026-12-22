@@ -10,6 +10,7 @@ from worlds.AutoWorld import WebWorld, World
 
 from . import items, locations, pacing, regions, rules
 from .data import (
+    NOT_IN_GAME_WEAPONS,
     FINAL_MISSION,
     ALL_CHARACTERS,
     BASE_CHARACTERS,
@@ -592,7 +593,7 @@ class AgeOfCalamityWorld(World):
         self._pick_progress_checks(ut)
         if self.checked_weapon_levels and self.options.weapon_fusion:
             self.reward_progression.add("Weapon Fusion")  # weapon levels need the Smithy (fusion)
-        self.active_weapons = [w.name for w in WEAPONS if (dlc or not w.dlc)
+        self.active_weapons = [w.name for w in WEAPONS if (dlc or not w.dlc) and w.name not in NOT_IN_GAME_WEAPONS
                                and (not w.character or w.character in self.characters)]
         # A hero's basic weapon is no check: a new game already hands several out, and the client gives the rest.
         self.checked_weapons = [w for w in self.active_weapons if w not in BASIC_WEAPONS

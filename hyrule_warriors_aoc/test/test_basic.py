@@ -112,9 +112,11 @@ class TestEverything(AoCTestBase):
         # no check: quests open from the start (Training Camp; the Smithy only without Weapon Fusion); no Koroks
         no_check = len(set(OPEN_SERVICE_QUESTS) - set(self.world.item_quests))
         from ..data_quests import UNUSED_QUESTS
+        from ..data import NOT_IN_GAME_WEAPONS
         expected = (self.clears() + len(self.world.checked_lab)
                     + len(self.world.checked_koroks) + len(self.world.checked_chests)
-                    + len([w for w in WEAPONS if w.name not in BASIC_WEAPONS and f"Weapon: {w.name}" not in self.world.forced_items
+                    + len([w for w in WEAPONS if w.name not in BASIC_WEAPONS and w.name not in NOT_IN_GAME_WEAPONS
+                           and f"Weapon: {w.name}" not in self.world.forced_items
                            ]) - len(self.world.post_goal_weapons)
                     + len(self.world.checked_challenges)  # (post-story ones: after the goal, no checks)
                     + len(self.world.checked_quests))

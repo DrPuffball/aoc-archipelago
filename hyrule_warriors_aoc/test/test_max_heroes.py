@@ -102,3 +102,16 @@ class TestBalloonKoroks(AoCTestBase):
                 for event in (cleared_event(source), challenge_event(source)) + extra:
                     state.prog_items[self.player][event] = 1
                 self.assertEqual(loc.access_rule(state), can, (name, extra))
+
+
+class TestBlankSwordLeftOut(AoCTestBase):
+    """The plain Ancient Short Sword has no icon or model (user, 2026-12-21): no item or check; the Prototype stays."""
+    options = {"weapon_checks": True}
+
+    def test_blank_sword(self) -> None:
+        self.assertNotIn("Ancient Short Sword", self.world.active_weapons)
+        self.assertIn("Prototype Ancient Short Sword", self.world.active_weapons)
+        pool = {i.name for i in self.multiworld.itempool}
+        self.assertNotIn("Weapon: Ancient Short Sword", pool)
+        self.assertFalse([n for n in self.location_names() if n.endswith(": Ancient Short Sword")
+                          or n.startswith("Weapon Level: Ancient Short Sword ")])

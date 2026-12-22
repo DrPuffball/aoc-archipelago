@@ -80,7 +80,7 @@ CHOICE_HELP = {
     "fps": {"seed": "Frame rate: whatever your YAML's frame_rate says.",
             "60": "Frame rate: up to 60 FPS in gameplay; the game still runs at real-time speed.",
             "120": "Frame rate: up to 120 FPS in gameplay; the game still runs at real-time speed.",
-            "unlimited": "Frame rate: as fast as your PC allows in gameplay; the game still runs at real-time speed.",
+            "unlimited": "Frame rate: as fast as your PC allows in gameplay, up to 240; the game still runs at real-time speed.",
             "off": "Frame rate: the game's own 30 FPS; the client leaves it alone (also for another frame-rate mod)."},
     "fps_cutscenes": {"off": "The pause menu: the game's own 30 FPS. (Cutscenes, special attacks and a mission's last "
                              "seconds always run at the game's own 30.)",
@@ -122,6 +122,10 @@ CHOICE_HELP = {
                        "leaves your PC). Starts when the game is next found.",
                  "off": "Game research: stop recording."},
 }
+# (user 2026-12-21: the FPS options are for the emulators only; the PC port sets its own frame rate)
+EMULATORS_ONLY = " Eden and Ryujinx only: the PC port ignores this (its Graphics menu sets its frame rate)."
+for _key in ("fps", "fps_cutscenes"):
+    CHOICE_HELP[_key] = {choice: text + EMULATORS_ONLY for choice, text in CHOICE_HELP[_key].items()}
 ACTION_HELP = {
     "/check_hook": "Check that the client is hooked into the game and in step with this seed.",
     "/game": "Show the game hook's connection and this seed's state.",
@@ -193,7 +197,8 @@ def option_state(ctx: Any) -> dict[str, Any]:
     return {
         "fps": fps_pref or {"30": "off"}.get(getattr(session, "frame_rate", None) or "off",
                                              getattr(session, "frame_rate", None) or "off"),
-        "fps_active": getattr(pacer, "mode", None),
+        "fps_active": "native" if getattr(getattr(ctx, "live", None), "host", None) == "Native"
+        else getattr(pacer, "mode", None),
         "fps_cutscenes": "on" if settings.get("fps_cutscenes") else "off",
         "fps_map": "on" if settings.get("fps_map") else "off",
         "banner": "on" if banner_active else "off",
@@ -233,7 +238,8 @@ def _deathlink_active(ctx: Any) -> bool:
 
 def status_text(state: dict[str, Any]) -> str:
     """The tab's one-line status."""
-    fps = {"60": "up to 60", "120": "up to 120", "unlimited": "unlimited", "off": "the game's own 30"}.get(state["fps_active"] or "", "?")
+    fps = {"60": "up to 60", "120": "up to 120", "unlimited": "unlimited", "off": "the game's own 30",
+           "native": "set by the PC port"}.get(state["fps_active"] or "", "?")
     parts = [f"Slot: {'connected' if state['slot'] else 'not connected'}",
              f"Game: {'connected' if state['game'] else 'not found'}",
              f"Frame rate now: {fps}",

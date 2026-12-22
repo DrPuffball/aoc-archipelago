@@ -71,7 +71,7 @@ Hyrule Warriors Age of Calamity:
 
   # --- Locked features ---
   weapon_fusion: false                 # false = the Smithy is open from the start; true = it opens with the Weapon Fusion item
-  frame_rate: off                      # off (the game's own 30) | experimental: fps_60 | fps_120 | unlimited (game speed stays real time)
+  frame_rate: off                      # off (the game's own 30) | experimental: fps_60 | fps_120 | unlimited (up to 240; game speed stays real time; Eden/Ryujinx only)
   sheikah_runes: shuffled              # shuffled (all four runes are items; uses the game mod) | start_with_all | vanilla
   rod_items: true                      # Fire, Ice and Lightning Rod are items; a rod stays hidden until found
   apple_items: false                   # healing apples are an item; hidden in missions until found

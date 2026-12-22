@@ -35,10 +35,32 @@ class OptionsTabTests(unittest.TestCase):
         ctx.apply_frame_rate_mode = types.MethodType(AoCContext.apply_frame_rate_mode, ctx)
         ctx.banner_on = types.MethodType(AoCContext.banner_on, ctx)
         ctx.deathlink_on = types.MethodType(AoCContext.deathlink_on, ctx)
+        ctx.on_native_port = types.MethodType(AoCContext.on_native_port, ctx)
         out = []
         proc = AoCCommandProcessor(ctx)
         proc.output = out.append
         return ctx, proc, out, banners
+
+    def test_fps_options_ignored_on_the_pc_port(self) -> None:  # (user 2026-12-21: emulators only)
+        from ..client.ap_client import NATIVE_FPS_NOTE
+        from ..client.options_tab import help_for, option_state, status_text
+        from ..client.settings import load_settings
+        ctx, proc, out, _ = self.make()
+        self.assertFalse(ctx.on_native_port())
+        ctx.live = SimpleNamespace(host="Eden")
+        proc._cmd_fps("120")
+        self.assertIn("up to 120 FPS", out[-1])
+        self.assertIn("up to 120", status_text(option_state(ctx)))
+        ctx.live = SimpleNamespace(host="Native")
+        self.assertTrue(ctx.on_native_port())
+        proc._cmd_fps("60")
+        self.assertEqual(out[-1], NATIVE_FPS_NOTE)
+        self.assertEqual(load_settings().get("frame_rate"), "60")  # kept for the emulators
+        proc._cmd_fps_cutscenes("on")
+        self.assertEqual(out[-1], NATIVE_FPS_NOTE)
+        self.assertIn("Frame rate now: set by the PC port", status_text(option_state(ctx)))
+        self.assertIn("PC port ignores", help_for("/fps 60"))
+        self.assertIn("PC port ignores", help_for("/fps_cutscenes on"))
 
     def test_every_command_exists(self) -> None:
         from ..client.ap_client import AoCCommandProcessor

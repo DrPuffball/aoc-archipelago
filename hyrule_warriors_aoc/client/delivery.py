@@ -28,7 +28,7 @@ import time
 from pathlib import Path
 from typing import Protocol
 
-from ..data import MATERIAL_BUNDLES, WEAPON_BUNDLES, WEAPON_BY_NAME, WEAPONS
+from ..data import MATERIAL_BUNDLES, NOT_IN_GAME_WEAPONS, WEAPON_BUNDLES, WEAPON_BY_NAME, WEAPONS
 from ..data_rewards import MASTER_CHEF_ITEM, MASTER_CHEF_RUPEES, RESEARCH_AMOUNT, RESEARCH_BY_ITEM, RESEARCH_REWARDS
 from ..data_save import WEAPON_KINDS
 from ..items import WEAPON_PREFIX
@@ -236,7 +236,8 @@ class Delivery:
 def extra_weapon(heroes: set[str], seed: int) -> str | None:
     """The weapon an Extra Weapon item gives: a base-game weapon of one of your heroes, the same for the same item."""
     choices = sorted(w.name for w in WEAPONS if not w.dlc and w.character in heroes and w.name in WEAPON_KINDS
-                     and w.name not in ("Master Sword", "Bow of Light"))  # one-of-a-kind: never a filler weapon
+                     and w.name not in ("Master Sword", "Bow of Light")  # one-of-a-kind: never a filler weapon
+                     and w.name not in NOT_IN_GAME_WEAPONS)
     return random.Random(seed).choice(choices) if choices else None
 
 

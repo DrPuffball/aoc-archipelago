@@ -322,6 +322,9 @@ quests needed). The client rewrites rows of these tables to change unlock order.
 - Story clear rewards [LinkData2 009cba94]: the second list (`+0x10` counts, `+0x32` ids) is 10 each of five
   everyday materials per mission; the first list (`+0x04`/`+0x24`) holds the gems and other first-clear rewards.
 - Weapon levels: record byte `+0x78` = level - 1; weapon kind u16 `+0x10` (0 = empty slot); first pool used.
+- Weapon kind 10 ("Ancient Short Sword", a Link weapon in the weapon table) has no icon or model in game: a
+  player received it as a blank weapon [user report, 2026-12-21]. Kind 31, the Prototype Ancient Short Sword, is the real
+  one. The world leaves kind 10 out, and the client rewrites owned kind-10 records into another Link weapon.
 
 ---
 
@@ -553,6 +556,12 @@ rocks are in no text, wiki objective list or message).
   30 = row of the character-type name table (entry 4052; 300+ = DLC names not in the base data). The scenario's c0
   is the side (0 ally, 1 enemy, -1 reinforcement). Tiers and pools: tools/enemy_rando/make_data.py ->
   data_enemies.py.
+- Mission scripts that wait on enemies [players' runs, 2026-12-21]: in Water and Fire (record 18) and The Future of
+  Hyrule (record 28) a randomized table stalled the mission even with every mid-mission spawn row (scenario column 2
+  != 0) kept: the malice-eye monsters and the Blights never came. With the whole table vanilla, The Future of Hyrule's
+  opening "defeat Astor and Harbinger Ganon" objective appeared, which it never did with start-placed units changed:
+  the scripts also wait on units placed at the start (which ones is not known yet). The client keeps every enemy row
+  of both missions (Calamity Ganon still follows keep_final_boss); ally rows are still randomized.
 - Enemy squads [confirmed on Eden, 2026-11-29]: a unit row is a leader (+0x24 unit id) and a squad: its class
   (+0x28) is a squad template, [[main+0x2780A80]+0x80] (0x184-byte entries), whose member unit (+0x18) 0x712c40 copies
   into the record's escort slots (+0x2c..+0x4c, count from a rank table by the row's +0x2c). Changing only the leader
@@ -786,6 +795,36 @@ rocks are in no text, wiki objective list or message).
   frames-drawn count (written twice per frame by the function at text 0x887810); no reads of it were seen on the map.
 - The remaining frame-rate item: computing the frame step inside the game (an injected code module) so it works
   without the client - deferred by the user until the FPS bugs are done.
+
+#### Whole-tick conversions and fixed frame times (game mod, 2026-12-21) [found while porting; Eden 2026-12-21: loads and keeps game speed]
+Above 30 FPS the client hands each game update a float step under 2.0, and a few places turn that step into whole ticks
+or assume 1/30 s per update. All of these are fixed in the game mod; at a step of 2.0 (the game's own 30 FPS, the
+client's pacer off) each patched place runs its original instruction.
+- Battle frame countdowns (text 0xa19c0 and 0x14c950): each character or enemy has 420 one-byte timers (0xff = unused)
+  that go down by n = (int)(objstep + 0.5) per update, where objstep at [obj+0x2c] is the step times the object's own
+  time scale. At 120 FPS n is 1 per update, twice the console's rate. Under a step of 0.5 (above about 133 FPS) n is 0,
+  so the timers never run out.
+- Play-time clock (0x11f3c8): u32 += (u32)objstep, capped at 499:59:59 in 1/60 s ticks. It adds 0 above 60 FPS.
+- A virtual update's frame count (0x1903d0, 0x190a00): (int)objstep, 0 above 60 FPS.
+  The fix: a cave adds a per-update dither phase before the conversion instead of truncating. The phase is
+  (2 x bitreverse5(c) + 1) / 64, where c is the game-update counter at main+0x277DBA8. Over consecutive updates the whole
+  ticks average objstep exactly, at most one tick early or late. Nothing per object is stored.
+- Battle slot scheduler F_747590: each update processes slot (tick % N) through 0x754c20 / 0x754db0, plus a second slot
+  when the update had 2 whole ticks (the console). At high FPS most updates have 0 whole ticks and processed the same
+  slot again, so the countdowns inside ran up to 4x fast (flurry-rush gaps). The first call (0x747954, 0x7479c8) now goes
+  through a cave that returns at once when the whole-tick count (main+0x26A2284) is 0.
+- Battle countdown [obj+0xdc] in F_747590 (0x74aee4): t = max(t - steps, 0) when steps >= 2, else t -= 1. The
+  cmp/b.lo pair is now nops, so t = max(t - steps, 0) always (identical at 2 steps).
+- Two fixed 1/30 s per update loads from rodata 0x1EF89C8: a one-second fade at 0x1a6074 ([obj+0x50]) and a timer at
+  0xfa8334 ([obj+0x1130]). Both ran 4x fast at 120. They now load frame step / 60, which equals the constant at a step
+  of 2.0.
+- The "unlimited" frame-rate mode is now held to 240 FPS. The float step floor is 0.25 (1/240 s), so frames drawn faster
+  than that each still took 0.25 and the game ran fast.
+- Not carried over:
+  - The world map's time-of-day clock truncation (0x11fc40). The client keeps the map at the game's own 30.
+  - The tower-jump scene stall, for the same reason.
+  - The frame-length float readers (about 28 loads of the cap at main+0x26A228C). Pointing them at a separate float hung
+    loads in 2026-11, so the client keeps the cap just above the rate reached.
 
 ### One-shot flags: never force them
 `[0x5A0]+0x65B` is the "Contributions to Hyrule" tutorial-seen flag [confirmed: forcing it to 0 replays the tutorial, and unrelated hand-ins set it]. `+0x65C` is also set by unrelated hand-ins, and `+0x651` sits beside them [guess: same kind]. The client leaves all three alone.

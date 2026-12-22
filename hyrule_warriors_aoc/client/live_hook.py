@@ -32,13 +32,14 @@ MANAGER = MODULE_BASE + 0x2780A48
 UNIQUE_WEAPONS = {"Master Sword": "Link", "Bow of Light": "Zelda"}
 
 
-def unique_replacement(name: str, salt: int) -> str:
-    """The weapon a second copy of a one-of-a-kind weapon becomes: another base-game weapon of the same hero."""
+def unique_replacement(name: str, salt: int, hero: str | None = None) -> str:
+    """The weapon a second copy of a one-of-a-kind weapon (or a weapon not really in the game) becomes: another
+    base-game weapon of the same hero."""
     import random
-    from ..data import WEAPONS
-    hero = UNIQUE_WEAPONS[name]
+    from ..data import NOT_IN_GAME_WEAPONS, WEAPON_BY_NAME, WEAPONS
+    hero = hero or UNIQUE_WEAPONS.get(name) or WEAPON_BY_NAME[name].character
     choices = sorted(w.name for w in WEAPONS if w.character == hero and not w.dlc and w.name not in UNIQUE_WEAPONS
-                     and w.name in S.WEAPON_KINDS)
+                     and w.name not in NOT_IN_GAME_WEAPONS and w.name in S.WEAPON_KINDS)
     return random.Random(f"{name}:{salt}").choice(choices)
 
 
@@ -653,6 +654,10 @@ class LiveGame:
         hero = wielder if wielder in S.HERO_SLOTS else "Link"
         kinds = self.hero_weapons(hero)
         self.last_given = name  # (the weapon that really went in: delivery counts it as handed out)
+        from ..data import NOT_IN_GAME_WEAPONS
+        if name in NOT_IN_GAME_WEAPONS:  # (no icon or model in the game: another of the hero's weapons instead)
+            other = unique_replacement(name, sum(1 for k in kinds if k), hero)
+            return f"{name} (not a real weapon in the game): " + self.give_weapon(other, hero)
         if name in UNIQUE_WEAPONS and set(S.WEAPON_KINDS[name]) & set(kinds):
             other = unique_replacement(name, sum(1 for k in kinds if k))
             return f"{name} (already owned): " + self.give_weapon(other, hero)
@@ -703,6 +708,31 @@ class LiveGame:
                 record[WEAPON_OLD_BYTE] = 1
                 for base in bases:
                     self._write(base + start + i * WEAPON_RECORD, bytes(record))
+                changed.append((name, other, hero))
+        return changed
+
+    def replace_blank_weapons(self) -> list[tuple[str, str, str]]:
+        """Owned copies of weapons that have no icon or model (data.NOT_IN_GAME_WEAPONS, handed out by older clients)
+        become another of the hero's weapons, keeping the level and experience. Returns (weapon, new weapon, hero)."""
+        from ..data import NOT_IN_GAME_WEAPONS, WEAPON_BY_NAME
+        changed = []
+        bases = self._weapon_pools()
+        for name in sorted(NOT_IN_GAME_WEAPONS):
+            hero = WEAPON_BY_NAME[name].character
+            if hero not in S.HERO_SLOTS or name not in S.WEAPON_KINDS:
+                continue
+            start = S.HERO_SLOTS[hero] * WEAPONS_PER_HERO * WEAPON_RECORD
+            blob = self.g.read(bases[0] + start, WEAPONS_PER_HERO * WEAPON_RECORD)
+            if blob is None:
+                raise HookError("weapon pool unreadable")
+            for i in range(WEAPONS_PER_HERO):
+                rec = bytearray(blob[i * WEAPON_RECORD:(i + 1) * WEAPON_RECORD])
+                if struct.unpack_from("<H", rec, WEAPON_KIND)[0] not in S.WEAPON_KINDS[name]:
+                    continue
+                other = unique_replacement(name, i, hero)
+                struct.pack_into("<H", rec, WEAPON_KIND, S.WEAPON_KINDS[other][0])
+                for base in bases:
+                    self._write(base + start + i * WEAPON_RECORD, bytes(rec))
                 changed.append((name, other, hero))
         return changed
 

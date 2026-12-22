@@ -66,6 +66,10 @@ NATIVE_MOD_HELP = ("the PC port builds the game mod in when it is built: rebuild
                    "client update")
 
 
+NATIVE_FPS_NOTE = ("Frame rate: the PC port sets its own (its Graphics menu > Frame Rate). /fps and /fps_cutscenes are for "
+                   "Eden and Ryujinx only; your choice is kept for them.")
+
+
 def host_label(live) -> str:
     """Where the game runs, for messages: Ryujinx, Eden or the PC port."""
     host = getattr(live, "host", None) or ("Eden" if type(live.g).__name__ == "FastmemGuest" else "Ryujinx")
@@ -327,6 +331,9 @@ class AoCCommandProcessor(ClientCommandProcessor):
             self.ctx.apply_frame_rate_mode()
         elif mode:
             self.output("Use /fps 60, /fps 120, /fps unlimited, /fps off or /fps seed.")
+        if self.ctx.on_native_port():
+            self.output(NATIVE_FPS_NOTE)
+            return
         pacer = self.ctx.pacer
         self.output("Frame rate: " + {"60": "up to 60 FPS", "120": "up to 120 FPS", "unlimited": "unlimited",
                                       "off": "the game's own 30 FPS (left alone)"}[pacer.mode]
@@ -344,6 +351,9 @@ class AoCCommandProcessor(ClientCommandProcessor):
             self.ctx.pacer.pace_cutscenes = mode == "on"
         elif mode:
             self.output("Use /fps_cutscenes on or /fps_cutscenes off.")
+        if self.ctx.on_native_port():
+            self.output(NATIVE_FPS_NOTE)
+            return
         on = bool(load_settings().get("fps_cutscenes"))
         self.output("Pause menu frame rate: " + ("the /fps rate, at most 60 (experimental)" if on else "the game's own 30"))
 
@@ -520,7 +530,9 @@ class AoCContext(CommonContext):
             from .ryujinx import emulator_processes
             if sys.platform != "win32" or {name for _, name in emulator_processes()} == {"Native"}:
                 return None   # the native port paces its own frame rate (aocport.ini fps, F7): two pacers would fight
-            return LiveGame.find()
+            game = LiveGame.find()
+            # (user 2026-12-21: the FPS options are for the emulators only; the PC port ignores them)
+            return None if game is not None and game.host == "Native" else game
         self.pacer = Pacer(_pacer_game, self.fps_pref or "60")  # frame rate (client/framerate.py), own thread
         self.pacer.pace_cutscenes = bool(load_settings().get("fps_cutscenes"))  # /fps_cutscenes (experimental)
         # (/fps_map removed for 0.9.92, user 2026-11-21: starting a mission from a paced world map soft-locked
@@ -818,6 +830,13 @@ class AoCContext(CommonContext):
                 line = f"{hero} can hold one {name}: the second became {other}"
                 logger.info("%s.", line)
                 self.overlay.show(line)
+            for name, other, hero in self.live.replace_blank_weapons():  # no icon or model in the game
+                given = self.delivery.state.setdefault("weapons_given", {})
+                given[other] = given.get(other, 0) + 1  # (no weapon found: no check for it)
+                self.delivery.save_state()
+                line = f"{hero}'s {name} isn't a real weapon in the game: it became {other}"
+                logger.info("%s.", line)
+                self.overlay.show(line)
             if self.delivery.state.get("primed") is False:  # a fresh starter save: every hero gets a weapon and stats
                 self._prime_heroes()
             if self.session.story_party_free:
@@ -925,7 +944,9 @@ class AoCContext(CommonContext):
             if mod:  # the patched game reads only the client's rune flags: write them for every seed
                 if self._rune_mod_noted is not True:
                     self._rune_mod_noted = True
-                    logger.info("Archipelago game mod active: runes follow the seed, and the frame rate follows /fps.")
+                    logger.info("Archipelago game mod active: runes follow the seed" + (
+                        " (the PC port sets its own frame rate)." if self.on_native_port()
+                        else ", and the frame rate follows /fps."))
                     self.live.hold_rune_mission(False)  # an older client may have held Road open: put its clear back
                 if changed := self.live.set_mod_runes(self.session.mod_rune_flags()):
                     probe_logger.info("Sheikah Slate (mod): %s", ", ".join(changed))
@@ -1678,14 +1699,18 @@ class AoCContext(CommonContext):
             self.fps_pref = "off"  # (0.9.90: merged)
         self.pacer.set_mode(self.fps_pref or (self.session.frame_rate if self.session else "60"))
 
+    def on_native_port(self) -> bool:
+        """The connected game is the PC port: the FPS options (/fps, /fps_cutscenes, frame_rate) don't apply there."""
+        return getattr(getattr(self, "live", None), "host", None) == "Native"
+
     def _frame_rate_tick(self) -> None:
         """Frame rate (client/framerate.py): the pacer thread runs while the game is connected; warn once about other
         frame-rate cheats, which fight it."""
         self.pacer.start()
-        if not self._fps_cheat_checked:
+        if not self._fps_cheat_checked and not self.on_native_port():
             self._fps_cheat_checked = True
             from .framerate import fps_cheats
-            emulator = getattr(self.live, "host", None) or "Eden" if type(self.live.g).__name__ == "FastmemGuest" else "Ryujinx"
+            emulator = getattr(self.live, "host", None) or ("Eden" if type(self.live.g).__name__ == "FastmemGuest" else "Ryujinx")
             if self.pacer.mode != "off" and (found := fps_cheats(emulator)):
                 logger.warning("A frame-rate cheat is installed (%s). It fights the client's frame rate control: turn "
                                "the cheat off in the emulator, or type /fps off to leave the frame rate to it.",

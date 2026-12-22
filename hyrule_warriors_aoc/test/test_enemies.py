@@ -326,7 +326,10 @@ class ScriptSpawnTests(unittest.TestCase):
                 for seed in ("s", "t", "u", "v", "w"):
                     changed = set(changes(record, mode, seed))
                     self.assertFalse(changed & rows)
-                    self.assertTrue(changed)  # the rest of the mission still changes
+                    if record not in (18, 28):
+                        self.assertTrue(changed)  # the rest of the mission still changes
+                    else:  # (2026-12-21: the whole mission stays; in 28 but for Calamity Ganon with keep_final_boss off)
+                        self.assertFalse(changed)
         blights = {r for r, u, _c in MISSION_ROWS[28] if POOL[u][0].endswith("blight Ganon")}
         self.assertEqual(len(blights), 4)
         self.assertTrue(blights <= E.KEEP_ENEMY_ROWS[28])

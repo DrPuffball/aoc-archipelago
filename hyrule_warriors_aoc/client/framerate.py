@@ -24,7 +24,9 @@ MODES = ("60", "30", "off", "120", "unlimited")  # (option values: index; "30" o
 def normal_mode(mode: str | None) -> str:
     """A frame rate mode as the pacer uses it: "30" (older seeds and settings) is "off", unknown ones "60"."""
     return "off" if mode == "30" else mode if mode in MODES else "60"
-CAPS = {"60": (60.0, 1), "120": (120.0, 1), "unlimited": (1000.0, 0)}  # float cap, present interval
+CAPS = {"60": (60.0, 1), "120": (120.0, 1), "unlimited": (240.0, 0)}  # float cap, present interval
+# ("unlimited" is held to 240, 2026-12-21, as on the PC port: the float step never goes under 0.25 (1/240 s), so frames
+# drawn faster than 240 a second each still took 0.25 and the game ran fast - up to 1.7x seen on the port's map.)
 VANILLA = (30, 2, 30, 30.0)
 MENU_CAP = (60.0, 1)  # the pause menu (pace_cutscenes): one 1/60 s step per update
 FROZEN_SECONDS = 0.3  # no game time for this long = cutscene, pause or loading

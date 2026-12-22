@@ -1,6 +1,7 @@
 """The Age of Calamity Archipelago game mod "AoC Archipelago" (0.9.89+): one ExeFS patch (IPS32) for the game's v1.4.1
 main module, installed by the client into Eden and Ryujinx. It holds every game patch the randomizer needs (so far the
-rune patch below); the frame rate (client/framerate.py) is set live by the client and needs no patch.
+rune patch below); the frame rate (client/framerate.py) is set live by the client, and the frame-step and whole-tick patches
+let the game follow it (REVERSE_ENGINEERING.md "Frame timing and game speed").
 
 Rune patch:
 

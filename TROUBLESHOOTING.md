@@ -43,7 +43,8 @@ the game > Manage Mods). When the game starts, the client log says "Archipelago 
 `/fps` (or the client's Options tab) and change it there or with `/fps 60`, `/fps unlimited` and so on. Remove any
 other 60 FPS cheat or mod for the game. In Eden keep "Fast CPU time" off (it makes the game run fast). Cutscenes and the
 world map always stay at 30; the pause menu does too unless switched on in the Options tab. `/fps off` leaves the
-game's frame timing alone.
+game's frame timing alone. These settings are for Eden and Ryujinx; a native PC build of the game ignores them and uses
+its own frame-rate setting.
 
 **A rod or apples are missing from my item palette.**
 With `rod_items` (or `apple_items`) each one appears once you have its item, from the next mission you start: one

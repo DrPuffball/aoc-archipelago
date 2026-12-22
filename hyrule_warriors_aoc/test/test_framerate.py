@@ -203,3 +203,12 @@ class FrameRateTests(unittest.TestCase):
         self.assertEqual(MODES, ("60", "30", "off", "120", "unlimited"))  # = the frame_rate option's values
         self.assertEqual(Pacer(lambda: None, "auto").mode, "60")  # an older client's setting
         self.assertEqual(Pacer(lambda: None, "30").mode, "off")  # 0.9.90: 30 merged into off (older seeds/settings)
+
+
+class UnlimitedCapTests(unittest.TestCase):
+    def test_unlimited_is_held_to_240(self) -> None:
+        """The float step floor is 0.25 (1/240 s): faster frames would each take 0.25 and run the game fast (as on the
+        PC port, 2026-12-21)."""
+        from ..client.framerate import CAPS, Pacer
+        self.assertEqual(CAPS["unlimited"][0], 240.0)
+        self.assertAlmostEqual(Pacer(lambda: None).floor_float, 60 / CAPS["unlimited"][0])

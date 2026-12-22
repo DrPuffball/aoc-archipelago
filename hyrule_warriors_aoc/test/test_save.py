@@ -603,6 +603,35 @@ class WeaponItemTests(unittest.TestCase):
         self.assertNotIn(other, ("Master Sword", "Bow of Light"))
         self.assertEqual(self.game.dedupe_unique_weapons(), [])
 
+    def test_blank_ancient_short_sword_never_handed_out(self) -> None:
+        """The plain Ancient Short Sword has no icon or model (user, 2026-12-21); the Prototype one is real and stays."""
+        from ..client import live_hook as H
+        from ..client.delivery import extra_weapon
+        from ..data import NOT_IN_GAME_WEAPONS
+        self.assertEqual(NOT_IN_GAME_WEAPONS, {"Ancient Short Sword"})
+        blank, proto = L.WEAPON_KINDS["Ancient Short Sword"][0], L.WEAPON_KINDS["Prototype Ancient Short Sword"][0]
+        picks = {extra_weapon({"Link"}, k) for k in range(400)}
+        self.assertNotIn("Ancient Short Sword", picks)
+        self.assertIn("Prototype Ancient Short Sword", picks)
+        text = self.game.give_weapon("Ancient Short Sword", "Link")
+        self.assertTrue(text.startswith("Ancient Short Sword (not a real weapon in the game): "), text)
+        self.assertNotIn(blank, self.game.hero_weapons("Link"))
+        self.assertEqual(self.game.give_weapon("Prototype Ancient Short Sword", "Link"), "Prototype Ancient Short Sword for Link")
+        # one already owned (an older client gave it) becomes another Link weapon, level kept
+        base = self.game._weapon_pools()[0] + L.HERO_SLOTS["Link"] * H.WEAPONS_PER_HERO * H.WEAPON_RECORD
+        slot = self.game.hero_weapons("Link").index(0)
+        record = bytearray(H.WEAPON_RECORD)
+        struct.pack_into("<H", record, H.WEAPON_KIND, blank)
+        record[H.WEAPON_LEVEL] = 7
+        for pool in self.game._weapon_pools():
+            self.fake.put(pool + slot * H.WEAPON_RECORD + base - self.game._weapon_pools()[0], bytes(record))
+        changed = self.game.replace_blank_weapons()
+        self.assertEqual([(n, h) for n, _o, h in changed], [("Ancient Short Sword", "Link")])
+        kinds = self.game.hero_weapons("Link")
+        self.assertNotIn(blank, kinds)
+        self.assertIn(proto, kinds)
+        self.assertEqual(self.game.replace_blank_weapons(), [])
+
     def test_filler_weapons_are_never_one_of_a_kind(self) -> None:
         from ..client.delivery import extra_weapon
         picks = {extra_weapon({"Link", "Zelda"}, k) for k in range(400)}
