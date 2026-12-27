@@ -1000,7 +1000,7 @@ class AoCContext(CommonContext):
             # Discord report 2026-12-13)
             opened = cleared | self.session.counted(self.session.cleared_missions) | set(self.session.available_missions())
             map_changed = bool(self.live.set_mission_states(opened))
-            if self.live.set_mission_locks(opened):
+            if self.live.set_mission_locks(opened, self.session.left_out):
                 new_open = sorted(set(self.session.available_missions()) - self._open_logged)
                 if new_open:
                     logger.info("Open on the world map: %s", ", ".join(new_open))
@@ -1398,8 +1398,9 @@ class AoCContext(CommonContext):
             self.session.note_activity(time.time())
             if self.session.world_version != WORLD_VERSION:
                 logger.warning(
-                    "This seed was generated with world version %s but this client is %s. Update the apworld on "
-                    "both sides to avoid problems.", self.session.world_version, WORLD_VERSION)
+                    "This seed was made with world version %s and this client is %s. A newer client can play an older "
+                    "seed (seeds made before 0.9.103 say 0.9.92 here); with an older client, update the apworld.",
+                    self.session.world_version, WORLD_VERSION)
             logger.info(self.session.goal_summary())
             if self._rescue_task is None or self._rescue_task.done():
                 self._rescue_task = asyncio.create_task(self._rescue_loop(), name="stuck rescue")
@@ -1666,11 +1667,14 @@ class AoCContext(CommonContext):
         if location_id is None and source not in self._no_check_noted:  # (once each: thousands piled up per week)
             self._no_check_noted.add(source)
             self._audit({"finding": "no_check", "kind": kind, "name": source})
-        if location_id is not None:
+        # Extra checks go out with their clear, quest, Korok seed or chest - also when another player had already collected
+        # the plain check (until 2026-12-26 they were never sent then).
+        extra = (self.session.bonus_ids(source) & set(self.missing_locations) - set(self.locations_checked)
+                 if kind in ("mission_cleared", "challenge_cleared", "quest_completed", "korok_found", "chest_opened")
+                 else set())
+        if location_id is not None or extra:
             self.session.note_activity(time.time())
-            sent = {location_id}
-            if kind in ("mission_cleared", "challenge_cleared"):  # bonus checks go out with their clear
-                sent |= self.session.bonus_ids(source)
+            sent = ({location_id} if location_id is not None else set()) | extra
             self._audit({"finding": "check", "kind": kind, "name": source, "locations": sorted(sent)})
             await self.check_locations(sent)
             if kind == "mission_cleared":
@@ -1818,7 +1822,8 @@ class AoCContext(CommonContext):
                 if self.session.difficulty_lock and m.get("type") in ("mission_cleared", "challenge_cleared"):
                     continue  # the save reader doesn't see difficulties: the live hook decides (_counted_clears)
                 if self.live is None:
-                    logger.info("Save shows cleared: %s", m.get("mission") or m.get("challenge"))
+                    what = next((m[k] for k in ("mission", "challenge", "quest", "weapon", "korok", "chest", "name") if m.get(k)), "?")
+                    logger.info("Save shows %s: %s", str(m.get("type", "")).replace("_", " "), what)
                 await self._on_game_message(m)
         if self.live is None and time.time() >= self._starter_check_at:
             self._starter_check_at = time.time() + (2 if self.save_belongs_elsewhere() else 10)  # (a quick reopen must not miss it)

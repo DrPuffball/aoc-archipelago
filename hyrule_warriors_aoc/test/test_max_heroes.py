@@ -1,9 +1,10 @@
-"""max_heroes (user, 2026-12-03): Link plus random heroes up to the cap; everything tied to a left-out hero leaves the
+"""max_heroes (user, 2026-12-03; 6 or more with the Champions since 2026-12-27): random heroes up to the cap; everything tied to a left-out hero leaves the
 seed (unlock items, upgrades, level checks, weapons and weapon checks, challenges that need them)."""
 from .test_basic import AoCTestBase
 from .test_progress_checks import _reaches_all
 from ..data import ALL_CHARACTERS, BASE_CHARACTERS, WEAPONS
-from ..data_challenges import BEAST_BATTLES, CHALLENGE_BY_NAME
+from ..data_challenges import BEAST_BATTLES, CHALLENGE_BY_NAME, CHAMPIONS
+from ..options import MaxHeroes
 
 
 class TestAllHeroesByDefault(AoCTestBase):
@@ -20,7 +21,7 @@ class TestSixHeroes(AoCTestBase):
 
     def test_cap_and_link(self) -> None:
         self.assertEqual(len(self.world.characters), 6)
-        self.assertIn("Link", self.world.characters)
+        self.assertLessEqual({"Link", *CHAMPIONS}, set(self.world.characters))
         self.assertEqual(set(self.world.characters) | set(self.world.excluded_heroes), set(BASE_CHARACTERS))
         self.assertEqual(self.world.options.story_party.value, 0)  # vanilla can't force left-out heroes: free
 
@@ -44,17 +45,17 @@ class TestSixHeroes(AoCTestBase):
 
 
 class TestCapWithEveryHeroGoal(AoCTestBase):
-    options = {"max_heroes": 5, "goal_all_heroes": True, "include_dlc": True}
+    options = {"max_heroes": 7, "goal_all_heroes": True, "include_dlc": True}
 
     def test_goal_needs_only_the_seeds_heroes(self) -> None:
-        self.assertEqual(len(self.world.characters), 5)
+        self.assertEqual(len(self.world.characters), 7)
         self.assertEqual(_reaches_all(self), [])
         self.assertTrue(self.multiworld.can_beat_game(self.multiworld.get_all_state(False)))
 
 
 class TestCapIgnoredWithHope(AoCTestBase):
     # (user, 2026-12-03: the 100% map needs every challenge, so it keeps every hero)
-    options = {"max_heroes": 5, "goal_hope_of_all_hyrule": True, "include_dlc": True, "challenge_checks": True,
+    options = {"max_heroes": 6, "goal_hope_of_all_hyrule": True, "include_dlc": True, "challenge_checks": True,
                "quest_checks": True}
 
     def test_every_hero_kept(self) -> None:
@@ -62,12 +63,16 @@ class TestCapIgnoredWithHope(AoCTestBase):
         self.assertEqual(self.world.excluded_heroes, [])
 
 
-class TestFourHeroesBorrowed(AoCTestBase):
+class TestOlderYamlBorrowed(AoCTestBase):
+    """4 and 5 were allowed before: they count as 6; anything else out of range is still an error."""
     options = {"max_heroes": 4, "include_dlc": True, "story_party": "borrowed", "challenge_checks": True}
 
-    def test_four_and_beatable(self) -> None:
-        self.assertEqual(len(self.world.characters), 4)
-        self.assertIn("Link", self.world.characters)
+    def test_six_and_beatable(self) -> None:
+        self.assertEqual((MaxHeroes.range_start, MaxHeroes.from_any(5).value, MaxHeroes.from_text("4").value), (6, 6, 6))
+        for wrong in (3, 22):
+            self.assertRaises(Exception, MaxHeroes.from_any, wrong)
+        self.assertEqual(len(self.world.characters), 6)
+        self.assertLessEqual({"Link", *CHAMPIONS}, set(self.world.characters))
         self.assertEqual(_reaches_all(self), [])
 
 
@@ -82,7 +87,7 @@ class TestEmptyStartingPool(AoCTestBase):
 
 class TestBalloonKoroks(AoCTestBase):
     """Still-balloon Korok seeds need Link's arrows or Stasis (user, 2026-12-05), and Link is in every seed."""
-    options = {"max_heroes": 4, "korok_checks": True, "sheikah_runes": "shuffled", "include_dlc": True,
+    options = {"max_heroes": 6, "korok_checks": True, "sheikah_runes": "shuffled", "include_dlc": True,
                "challenge_checks": True, "starting_character_pool": ["Zelda"], "starting_character_count": 1}
 
     def test_link_or_stasis(self) -> None:

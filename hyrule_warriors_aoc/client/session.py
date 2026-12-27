@@ -176,6 +176,9 @@ class Session:
         self.dlc_story: list[str] = list(slot_data.get("dlc_story_missions", []))
         # 0.9.74 game modes: 0 standard, 1 Story Only (story_chain: each clear opens the next), 2 Challenges Only
         self.game_mode = int(slot_data.get("game_mode", 0))
+        # max_story_missions / max_challenge_missions: missions and challenges the seed left out, closed in the game
+        self.left_out_quests: set[str] = set(slot_data.get("left_out_quests", ()))  # max_map_quests: closed too
+        self.left_out: set[str] = {*slot_data.get("left_out_missions", ()), *slot_data.get("left_out_challenges", ())}
         self.story_chain: list[str] = list(slot_data.get("story_chain", []))
         self.goal_challenges = int(slot_data.get("goal_challenges", 0))
         self.post_story_unlock = int(slot_data.get("post_story_unlock", 20))
@@ -277,6 +280,9 @@ class Session:
         self.mission_bonus_ids: dict[str, list[int]] = {
             m: list(v) for m, v in slot_data.get("mission_bonus_ids", {}).items()}
         self.mission_bonus_ids.update({c: list(v) for c, v in slot_data.get("challenge_bonus_ids", {}).items()})
+        # a mission or quest limit: extra checks of quests, Korok seeds and chests (keyed by the name the game side reports)
+        self.mission_bonus_ids.update({n.removeprefix("Quest: "): list(v)
+                                       for n, v in slot_data.get("extra_bonus_ids", {}).items()})
 
     # --- inputs from the multiworld ------------------------------------------------------
 
@@ -367,6 +373,18 @@ class Session:
         the Ancient Lab clear opened the mission on the map without its unlock)."""
         return (name in self.cleared_missions or name in self.challenges_done) and name not in self.collected
 
+    def hero_missing(self, hero: str) -> bool:
+        """A hero of this seed you haven't received yet. One the seed leaves out (max_heroes) never arrives, so nothing
+        waits for it, as in logic (2026-12-27: Calamity Strikes stayed closed for good when a Champion was left out)."""
+        return hero not in self.unlocked_characters and (not self.all_characters or hero in self.all_characters)
+
+    def quest_finished(self, quest: str) -> bool:
+        """A quest is done, whether or not it holds a check (2026-12-27: Trial of the Ancients and the Great Fairies never
+        opened when their quests held none). One another player collected counts once the seed's rules have opened it."""
+        if quest in self.collected:
+            return self.collected_quest_counts(quest)
+        return quest in self.game_done or quest in self.done["quest"] or f"quest:{quest}" in self.side_done
+
     def counted(self, names) -> set[str]:
         """``names`` without the collected ones: what counts toward the goal."""
         return set(names) - self.collected
@@ -386,7 +404,7 @@ class Session:
         return self._report("mission", mission)
 
     def bonus_ids(self, mission: str) -> set[int]:
-        """Extra checks sent together with this story or challenge clear."""
+        """Extra checks sent together with this clear, quest, Korok seed or chest."""
         return set(self.mission_bonus_ids.get(mission, ()))
 
     def on_difficulty_cleared(self, name: str) -> int | None:
@@ -467,7 +485,7 @@ class Session:
         if mission in self.opened_by_clear:  # the rescues: open with Calamity Strikes' clear
             return self.played(self.opened_by_clear[mission])
         if mission in self.opened_by_heroes:  # Calamity Strikes: all four Champions yours
-            if not all(c in self.unlocked_characters for c in self.opened_by_heroes[mission]):
+            if any(self.hero_missing(c) for c in self.opened_by_heroes[mission]):
                 return False
             if self.unlock_items and not self.calamity_unlock_item:  # 0.9.66-0.9.71 rooms: no unlock item
                 return True
@@ -483,9 +501,13 @@ class Session:
 
     def _prerequisite_cleared(self, slot: str) -> bool:
         """A story slot's clear, or (Story Only) a DLC story mission's, which sits in the chain like a slot."""
-        if slot in self.mission_slots:
+        # DLC failsafe (no DLC in the game): its missions are skipped in the chain, and so is the goal mission, which waits
+        # for clears that may now only come after it (2026-12-27: goal 20 with 14 missions before it never ended)
+        skip = not self.include_dlc and slot in self.story_chain and (
+            slot not in self.mission_slots or self.final_goal and slot == self.final_mission)
+        if slot in self.mission_slots and not skip:
             return self.played(self.mission_slots[slot])
-        if not self.include_dlc and slot in self.story_chain:  # DLC failsafe (no DLC in the game): skip it in the chain
+        if skip:
             i = self.story_chain.index(slot)
             return not i or self._prerequisite_cleared(self.story_chain[i - 1])
         return self.played(slot) or slot in self.game_done
@@ -661,6 +683,7 @@ class Session:
                            if q not in self.open_quests})
         elif side_quests and self.post_story_open:  # post-story quests opened early (groups below may still hold them)
             states.update({q: 2 for q in self.post_story_quests if q not in self.open_quests})
+        states.update({q: -1 for q in self.left_out_quests})  # (a service below still follows its item)
         # checks already collected: done (reward-group quests below keep following their items; Hope quests follow the
         # map %)
         states.update({q: 3 for q in self.collected_quests if not q.startswith("The Hope of ")})
@@ -727,12 +750,12 @@ class Session:
         nothing, a closed one needs itself (never true). Empty for other seeds (vanilla rows)."""
         hide_all = self.game_mode in (1, 2)  # Story Only / Challenges Only: hidden quests must stay closed (the game
         # reopened The Lights of Home and Hyrule Swordfighting Academy by its own rows, user 2026-11-15)
-        if not self.side_random and not hide_all:
+        if not self.side_random and not hide_all and not self.left_out_quests:
             return {}
         from ..data_save import QUEST_STATE_IDS
         rows = {}
         for quest, state in self.quest_states().items():
-            if quest not in self.quest_open_at and not (hide_all and state == -1):
+            if quest not in self.quest_open_at and not (state == -1 and (hide_all or quest in self.left_out_quests)):
                 continue
             if state == 2:
                 rows[quest] = ((), ())
@@ -899,14 +922,17 @@ class Session:
             if name.startswith("EX Alert:") and name != "EX Alert: Forgotten Temple":
                 continue  # the game opens an Alert with its monster (sighting); opened by the client it has none and
                           # crashes while loading (2026-11-02): never written, rows or map states
+            if name in self.left_out:
+                unlocks[ids[0]] = (ids[0],)  # its own clear: never opens
+                continue
             if not self.heroes_optional and any(c not in self.unlocked_characters
                                                  for c in CHALLENGE_BY_NAME[name].required_characters):
                 unlocks[ids[0]] = (ids[0],)  # its own clear: closed until its forced heroes are yours
                 continue
-            if self.calamity_cleared and any(c not in self.unlocked_characters for c in champions_needed(name)):
+            if self.calamity_cleared and any(self.hero_missing(c) for c in champions_needed(name)):
                 unlocks[ids[0]] = (ids[0],)  # needs a Champion who is trapped (not yours) since Calamity Strikes
                 continue
-            if any(q not in self.done["quest"] or q in self.collected for q in self.challenge_quests.get(name, ())):
+            if not all(map(self.quest_finished, self.challenge_quests.get(name, ()))):
                 unlocks[ids[0]] = (ids[0],)  # opened by its quests in the game (Trial of the Ancients, fairies)
                 continue
             if name in self.dlc_story and self.story_chain:  # Story Only: the clear before it in the chain
@@ -1027,6 +1053,8 @@ class Session:
         not counting it)."""
         missions = [m for m in self.story_names if not (exclude_final and m == self.final_mission)]
         needed = min(self.goal_story_missions - exclude_final, len(missions))
+        if self.game_mode == 2:  # Challenges Only has no story to clear (2026-12-27: with goal_difficulty the goal waited
+            needed = 0  # for The Battle of Hyrule Field, which the starter save has cleared on Easy)
         if sum((m in self.cleared_missions or m in self.challenges_done) and m not in self.collected
                for m in missions) < needed:
             return False

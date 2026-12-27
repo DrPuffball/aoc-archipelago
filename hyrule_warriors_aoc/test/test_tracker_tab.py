@@ -119,6 +119,14 @@ class LogicTests(unittest.TestCase):
     def test_default_options(self) -> None:
         self.check({}, 3)
 
+    def test_mission_and_quest_limits(self) -> None:
+        """max_story_missions / max_challenge_missions / max_map_quests: the rebuilt seed has the same missions and quests."""
+        small = {"max_story_missions": 6, "max_challenge_missions": 8, "max_map_quests": 15}
+        self.check(small, 5)
+        self.check({**small, "mission_unlocks": "story_order", "mission_order": "shuffle_all"}, 6)
+        self.check({"max_map_quests": 20, "quest_unlock_order": "vanilla"}, 7)
+        self.check({"game_mode": "challenges_only", "max_challenge_missions": 12}, 8)
+
     def test_seed_from_an_older_version(self) -> None:
         """User, 2026-12-05: the friends' seed showed no logic (Hide out of logic did nothing, Items showed no totals):
         its slot data held goal_side_missions 0, below this version's minimum, and the rebuild failed."""

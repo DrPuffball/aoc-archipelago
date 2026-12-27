@@ -33,8 +33,11 @@ class EnemyTableTests(unittest.TestCase):
 
     def test_escorts_follow_their_squad(self) -> None:
         # (user's run, 2026-11-29: Moblins named Electric Guardian - the leader changed, its escorts didn't)
+        # (missions with a KO goal keep their squads on purpose: EnemyGoalTests)
         mapping = E.type_map("seed-e")
         for record in MISSION_ROWS:
+            if record in E.KO_GOALS:
+                continue
             rows = {r: (u, c) for r, u, c in MISSION_ROWS[record]}
             for mode in ("shuffled", "randomized"):
                 for row, (old, new, cls) in changes(record, mode, "seed-e").items():
@@ -315,6 +318,51 @@ class EscortAlliesTests(unittest.TestCase):
                 self.assertFalse(changed & allies)
                 self.assertTrue(set(changes(305, mode, seed, mode)) - allies)  # its enemies still change
         self.assertTrue(set(changes(304, "vanilla", "s", "randomized")))  # other missions' allies still change
+
+
+class EnemyGoalTests(unittest.TestCase):
+    """Missions that count enemies stay possible (Discord report and user, 2026-12-26; data_enemy_goals)."""
+
+    @staticmethod
+    def changed(record, mode, seed="S", **kw):
+        words = struct.unpack(f"<{E.ROWS * 2}I", E.table(record, mode, seed, **kw))
+        return {r: (words[2 * r] >> 16, words[2 * r + 1]) for r in range(E.ROWS) if words[2 * r]}
+
+    def test_ko_goal_missions_keep_their_army_and_squads(self) -> None:
+        from ..data_enemy_goals import KO_GOALS
+        self.assertEqual(KO_GOALS[191], 300)  # Lizalfos Infestation
+        elites_changed = 0
+        for record in KO_GOALS:
+            rows = {r: (u, c) for r, u, c in MISSION_ROWS[record]}
+            for mode in ("shuffled", "randomized"):
+                for mixed in (False, True):
+                    for row, (new, cls) in self.changed(record, mode, mixed=mixed).items():
+                        self.assertNotEqual(POOL[rows[row][0]][1], "regular", (record, row))
+                        self.assertEqual(cls, rows[row][1], (record, row))  # the same squad
+                        elites_changed += 1
+        self.assertGreater(elites_changed, 50)  # (big enemies there are still randomized)
+        self.assertEqual(self.changed(191, "randomized"), {})
+
+    def test_defeat_all_rows_stay(self) -> None:
+        from ..data_enemy_goals import DEFEAT_ALL_ROWS
+        for record, rows in DEFEAT_ALL_ROWS.items():
+            for mode in ("shuffled", "randomized"):
+                self.assertFalse(rows & set(self.changed(record, mode)), record)
+        self.assertTrue(self.changed(138, "randomized"))  # Link: Spears: the enemies outside the goal still change
+
+    def test_elites_of_one_goal_become_one_type(self) -> None:
+        from ..data_enemy_goals import SAME_TYPE_ROWS
+        seen = set()
+        for record, groups in SAME_TYPE_ROWS.items():
+            units = {r: u for r, u, _c in MISSION_ROWS[record]}
+            for seed in ("A", "B", "C"):
+                table = self.changed(record, "randomized", seed)
+                for name, rows in groups.items():
+                    self.assertEqual({POOL[units[r]][0] for r in rows}, {name})
+                    names = {POOL[table[r][0] if r in table else units[r]][0] for r in rows}
+                    self.assertEqual(len(names), 1, (record, name))
+                    seen |= names
+        self.assertGreater(len(seen), 15)
 
 
 class ScriptSpawnTests(unittest.TestCase):

@@ -444,7 +444,7 @@ class ProfileRewardTests(WorldTestBase):
         self.assertEqual(values[ABILITY_FLAGS + 8], 0)  # Mipha
         session.apply_received_item_names(["Enhanced Ability: Link", "Enhanced Ability: Mipha"] + ["Progressive Weapon Capacity"] * 2)
         values = session.profile_rewards()
-        self.assertEqual(values[WEAPON_CAPACITY_LEVEL], 2)
+        self.assertEqual(values[WEAPON_CAPACITY_LEVEL], 10)  # half the items: half of the quests' 20 slots
         self.assertEqual(values[ABILITY_FLAGS + 8], 1)
         self.assertEqual([values[ABILITY_FLAGS + c] for c in (0, 1, 2)], [1, 1, 1])  # one item = all of Link's share
         self.assertNotIn(ABILITY_FLAGS + 27, values)  # Sooga (DLC off) stays vanilla

@@ -1376,9 +1376,10 @@ ABILITY_CATEGORIES: dict[str, tuple[int, ...]] = {
 }
 ABILITY_CATEGORIES_DLC: dict[str, tuple[int, ...]] = {"Link": (23,), "Zelda": (24,), "Purah & Robbie": (25,), "Sooga": (27,),
                                                     "Battle-Tested Guardian": (26,)}  # 26 [guess: the free category]
-# Weapon capacity: profile + 0x7A6 = level, slots = 20 + level [confirmed in game]; the dance quests (type 15) set it
-# to their tier (row +0x31), at most 4.
-WEAPON_CAPACITY_LEVEL, WEAPON_CAPACITY_MAX = 0x7A6, 4
+# Weapon capacity: profile + 0x7A6 = extra slots, slots = 20 + it [confirmed in game]; the eight dance quests (type 15)
+# ADD their row +0x31 (1, 2, 3, 3, 2, 2, 3, 4 = 20), the lab's two nodes add 10 and 20: 50 in a finished save (read in
+# memory 2026-12-22; until then this said "at most 4", and a finished save made the client drop the game).
+WEAPON_CAPACITY_LEVEL, WEAPON_CAPACITY_MAX, WEAPON_CAPACITY_LIMIT = 0x7A6, 20, 60
 # Category -> hero, read from each category's quest texts. 7 and 27 unclear (texts mention Dorephan / the Yiga);
 # 10 is probably Daruk (guess).
 UPGRADE_CATEGORY_HERO = {

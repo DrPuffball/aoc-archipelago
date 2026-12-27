@@ -341,7 +341,7 @@ state id).
 | 1 | combo upgrade | profile `+0x73B + category` | [confirmed] client forces |
 | 2 | enhanced ability | profile `+0x121 + category` | [confirmed] |
 | 3 / 4 | hearts / special gauge | profile `+0xAFC + hero` / `+0xB19 + hero` | [confirmed] |
-| 15 | weapon capacity | profile `+0x7A6` tier | [confirmed] |
+| 15 | weapon capacity | profile `+0x7A6` += value (20 over all eight quests; the lab adds 10 and 20) | [confirmed] |
 | 16 | shops | follow the quest state (+ flags `0x319..0x323` [read]) | [confirmed] |
 | 17 | stables | quest state + flag pair (e.g. `0x5BB` on, `0x72E` off) [read] | partly |
 | 18 / 19 | regional discounts | counters = number of the type's quests handed in: flags `0x5DA/0x5DB/0x5DC/0x5DE` type 18 (Rebuilding Akkala Bridge raised all four 3 -> 4), `0x5D9/0x5DD` type 19 (Great Bridge Repairs, What Bad Weather?, The Lazy Guards, The Marita Exchange) | [confirmed for 18; 19 by the same rule] |
@@ -826,6 +826,24 @@ client's pacer off) each patched place runs its original instruction.
   - The frame-length float readers (about 28 loads of the cap at main+0x26A228C). Pointing them at a separate float hung
     loads in 2026-11, so the client keeps the cap just above the rate reached.
 
+### Mission scripts: events and conditions [decoded from the game data, 2026-12-26]
+Scenario part +7 (i32 words): word 0 = event count + 1, word 6 = 0x30, words 13... = byte offset of each event. An event has 12
+words: id, 0, priority, 0, flags, 0, then byte offsets of its two condition groups, the command count, the offset of its
+commands, 0 and its end. A condition group is `99998` (all) or `99999` (any), 0, number of conditions, number of words, then the
+conditions; groups nest. Every condition starts with its number and has a fixed length (tools/enemy_rando/make_goals.py works the
+lengths out; 23164 of 23176 groups read cleanly). Known ones, read from how the missions use them:
+- `120, 0, N, 3`: at least N KOs in total. Lizalfos Infestation: 180, 200, 220, 260 (new waves), 295; Explosive-Handle With Care: 500.
+- `170, 0, row, state`: the unit of that unit-table row; 2 and 3 = defeated. Second word 1 = not.
+- `80, 0`: always beside "event done" in the ending chain. `0, 0, event, 1`: that event has run.
+Commands start with a number too (460 = spawn a row; 5700 and 6000 carry the row a goal is about). No condition names an enemy
+type: goals count units by row, or KOs of any kind.
+**Goal texts:** per mission (233 entries each, by mission index) objectives 4600 + m (text 4014), victory conditions 5080 + m (text
+7575) and defeat conditions 4353 + m (text 3928); 20 rows of 6 u16. Text tables hold several forms per row (one, with key enemies,
+several). Name ids: under 300 = character/enemy (4052), 300-600 = place (3916); 0 = filled in by the script.
+**Enemy randomizer:** smaller squads can leave fewer enemies than a KO goal needs (295 KOs from 60 squads), and with a random type
+per enemy a "Defeat the ..." goal names one type while many are needed. The client keeps regular enemies in 18 KO-goal challenges
+and in "all of these" goals, and gives elites of one goal one shared type (data_enemy_goals.py). [Not yet played.]
+
 ### One-shot flags: never force them
 `[0x5A0]+0x65B` is the "Contributions to Hyrule" tutorial-seen flag [confirmed: forcing it to 0 replays the tutorial, and unrelated hand-ins set it]. `+0x65C` is also set by unrelated hand-ins, and `+0x651` sits beside them [guess: same kind]. The client leaves all three alone.
 
@@ -990,3 +1008,14 @@ published, since it holds local paths). This file is its curated summary.
   over four runs): CPU accuracy Unsafe 51.4-52.4 (+11%, game speed exact, client fine); reactive flushing off, async
   presentation, skip CPU inner invalidation, fast CPU time 1/2, GPU accuracy Normal: no gain (+-1). Recommended in
   the docs: Eden with CPU accuracy Unsafe.
+
+### Missions closed for want of a Champion [confirmed in game, 2026-10-28]
+Once Calamity Strikes is cleared the game greys out every mission and challenge that needs a Champion who isn't playable: in its
+party, as an AI ally (Escorting the Injured) or as a Divine Beast pilot. The unlock rows don't show this. So every seed holds all
+four Champions (max_heroes is 6 or more), and the client opens such missions only once the Champion has arrived.
+
+### Mission script timers [read live from a stuck mission, 2026-12-26]
+Script object S = `[[main+0x2780A80]+0x28]`: 16 timers at S+0x12C390 (u32, 1/60 s), their running marks at S+0x12C3D0, events done = bit array at
+S+0x12C514 (by event id), event flags S+0x12C510. Script commands: 190 = start timer, 200 = stop, 210 = set to 0; condition `10, 0, timer, minutes,
+seconds, 3` = at least that long. Starting a timer stores the current whole step (`main+0x26A2284`) as its mark, so a timer started on an update with
+step 0 (only possible above 60 FPS with a step-based speed fix) never runs and the mission waits for ever [read; seen in Calamity Strikes].

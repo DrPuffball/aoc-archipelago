@@ -157,12 +157,24 @@ def options_unlock_items(world: AgeOfCalamityWorld) -> bool:
     return world.options.mission_unlocks == MissionUnlocks.option_items
 
 
-def add_bonus_checks(world: AgeOfCalamityWorld, surplus: int) -> int:
+CAPPED_ROOM = 6  # max_story_missions / max_challenge_missions: checks to spare for progression
+
+
+def uncertain_check(name: str) -> bool:
+    """Checks that ask for materials, drops or enemies: with missions left out (max_story_missions,
+    max_challenge_missions) the source may be one of those, so they never hold progression."""
+    return name.startswith(("Quest: ", "Lab: ", "Obtain: ", "Gathered: ", "Defeated: "))
+
+
+def add_bonus_checks(world: AgeOfCalamityWorld, surplus: int, firm_room: int = 0) -> int:
     """Spread `surplus` extra checks evenly over the story clears and the challenge checks (one at a time around
     all of them, at most BONUS_PER_MISSION / BONUS_PER_CHALLENGE each), so no single clear sends a pile of items;
     each one is sent together with its clear. Returns how many were added."""
-    from .locations import (BONUS_PER_CHALLENGE, BONUS_PER_MISSION, bonus_location, challenge_bonus_location,
-                            create_location)
+    from .locations import (BONUS_PER_CAPPED_CHALLENGE, BONUS_PER_CHALLENGE, BONUS_PER_FIND, BONUS_PER_MISSION,
+                            BONUS_PER_QUEST, bonus_location, challenge_bonus_location, create_location, extra_location,
+                            korok_name, quest_location)
+    from .data_chests import chest_location
+    per_challenge = BONUS_PER_CAPPED_CHALLENGE if world.any_cap else BONUS_PER_CHALLENGE
     # story slots before the goal, but not The Battle of Hyrule Field: the starter save has it cleared, so its checks
     # would all be sent the moment a player connects
     if options_unlock_items(world):
@@ -175,7 +187,13 @@ def add_bonus_checks(world: AgeOfCalamityWorld, surplus: int) -> int:
     challenges = sorted(world.checked_challenges)
     # (the DLC story missions are story missions: as many as a story clear)
     caps = [(m, BONUS_PER_MISSION) for m in order] + [
-        (c, BONUS_PER_MISSION if c in world.dlc_story else BONUS_PER_CHALLENGE) for c in challenges]
+        (c, BONUS_PER_MISSION if c in world.dlc_story else per_challenge) for c in challenges]
+    # A mission or quest limit: quests, Korok seeds and chests hold their share too (keyed by their location names)
+    extra = [(quest_location(q), BONUS_PER_QUEST) for q in sorted(world.checked_quests)] + [
+        (n, BONUS_PER_FIND) for n in [*(korok_name(s, i) for s, _, i in world.checked_koroks),
+                                      *(chest_location(m, i) for m, i in world.checked_chests)]] if world.any_cap else []
+    clears = len(caps)
+    caps += extra
     surplus = max(0, min(surplus, sum(cap for _, cap in caps)))
     counts = {name: 0 for name, _ in caps}
     left = surplus
@@ -184,13 +202,21 @@ def add_bonus_checks(world: AgeOfCalamityWorld, surplus: int) -> int:
             if left and counts[name] < cap:
                 counts[name] += 1
                 left -= 1
+    # Progression needs checks that can hold it (keep_progression_reachable): the clears take what is still missing
+    firm = firm_room - sum(n for name, n in counts.items() if not uncertain_check(name))
+    while firm > 0 and (name := min((n for n, cap in caps[:clears] if counts[n] < cap), key=counts.get, default=None)):
+        counts[name] += 1
+        firm -= 1
+        surplus += 1
     ut = getattr(world, "ut_data", None)
     if ut:  # Universal Tracker: the seed's own bonus checks (including those pacing added in pre_fill)
         counts = {name: 0 for name, _ in caps}
         counts.update({m: len(v) for m, v in ut.get("mission_bonus_ids", {}).items()})
         counts.update({c: len(v) for c, v in ut.get("challenge_bonus_ids", {}).items()})
+        counts.update({n: len(v) for n, v in ut.get("extra_bonus_ids", {}).items()})
         order = [m for m in world.mission_order if counts.get(m)]
-        challenges = sorted(c for c in counts if c not in world.mission_order and counts[c])
+        found = {n for n, _ in extra}
+        challenges = sorted(c for c in counts if c not in world.mission_order and c not in found and counts[c])
         surplus = sum(counts.values())
     world.bonus_checks, world.challenge_bonus_checks = {}, {}
     for mission in order:
@@ -200,6 +226,10 @@ def add_bonus_checks(world: AgeOfCalamityWorld, surplus: int) -> int:
                 create_location(world, region, bonus_location(mission, k))
             world.bonus_checks[mission] = counts[mission]
     side = world.get_region("Side Content")
+    world.extra_bonus_checks = {name: counts[name] for name, _ in extra if counts[name]}
+    for name, n in world.extra_bonus_checks.items():
+        for k in range(1, n + 1):
+            create_location(world, side, extra_location(name, k))
     for challenge in challenges:
         if counts[challenge]:
             for k in range(1, counts[challenge] + 1):
@@ -264,7 +294,12 @@ def create_all_items(world: AgeOfCalamityWorld) -> None:
     world.random.shuffle(weapon_names)
     weapons = [weapon_item(n) for n in weapon_names[: options.weapon_items.value]]
     # More items than checks: story clears hold extra checks (sent with the clear) instead of handing items out
-    slots += add_bonus_checks(world, len(wanted) + len(upgrades) + len(weapons) - slots)
+    surplus, firm_room = len(wanted) + len(upgrades) + len(weapons) - slots, 0
+    if world.capped:  # some checks take no progression (rules.keep_progression_reachable): the rest must have the room
+        need = sum(classify(world, n) == ItemClassification.progression for n in wanted + upgrades + weapons)
+        firm = sum(not uncertain_check(loc.name) for loc in world.multiworld.get_unfilled_locations(world.player))
+        firm_room = need + CAPPED_ROOM - firm
+    slots += add_bonus_checks(world, surplus, firm_room)
     core = wanted[:slots]
     for name in wanted[slots:]:
         world.push_precollected(create_item(world, name))

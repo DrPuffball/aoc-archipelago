@@ -69,6 +69,14 @@ the DLC in your emulator the client warns you, and `/no_dlc` takes it out of the
 
 ## Goal
 
+Shorter runs: `max_story_missions` (4-28), `max_challenge_missions` (0-194) and `max_map_quests` (0-445) limit how many of
+each your seed has; their highest number means no limit. They are picked at random, everything else leaves the seed (no
+checks, no unlock items) and stays closed in the game. A goal higher than its limit becomes the limit. Items that no longer
+fit get extra checks, spread evenly over the story missions, challenges, quests, Korok seeds and chests that are left, so one
+of them can send several items. With a story or challenge limit, quests, lab nodes, weapon pickups and gathering checks never
+hold an item someone needs to progress. The Future of Hyrule is always in with `final_mission_goal`. Not used with
+`goal_hope_of_all_hyrule`; the story limit doesn't apply to Challenges Only, the challenge limit not to Story Only.
+
 `goal_story_missions` (2-28, default 20; the base game has 20, the DLC adds 8) sets how many story missions the
 goal needs, and `goal_challenges`
 (0-168, default 50) how many challenge missions on top. With `final_mission_goal` (on by default) The Future of Hyrule
@@ -209,7 +217,9 @@ closed. With it, the game shows exactly the runes the client gives. Start the cl
   `shuffled`: every enemy type becomes another type of its tier, the same in every mission (all Bokoblins become, say,
   Lizalfos). `randomized`: every single enemy gets its own random type from its tier. Strong and weak copies of a
   type stay strong or weak, and an enemy's escort troops change with it (a regular squad stays one type). Needs the
-  game mod the client installs. The setting is fixed for the seed (`/enemies` only shows it). The challenge-only
+  game mod the client installs. The setting is fixed for the seed (`/enemies` only shows it). Missions that count
+  enemies stay possible: where you must reach a number of KOs or defeat every enemy of one regular type, those enemies
+  stay as they are, while elites and bosses still change (all the ones of one goal into the same type). The challenge-only
   stand-ins (the 1 HP enemies of some challenges) stay as they are. With shuffled or randomized enemies,
   `enemy_defeat_checks` and the monster-part `material_checks` are left out (the enemies aren't where their counts
   expect them). Story missions, challenges and Expansion Pass missions all change; the Expansion Pass's own enemy
@@ -223,9 +233,10 @@ closed. With it, the game shows exactly the runes the client gives. Start the cl
   (the rest of that mission's bosses still change).
 - `keep_lab_guardian` (on by default): the Guardian in Road to the Ancient Lab stays a Guardian when enemies change.
   Off: it can become any other elite.
-- `max_heroes` (4-21, all heroes by default): how many heroes the seed has. Link is always one of them, the rest are
-  picked at random; the others leave the seed entirely (unlock items, upgrades, level checks, weapons and weapon checks,
-  their training challenges and Divine Beast battles, their Royal Ancient Lab nodes, and the quests behind those). The
+- `max_heroes` (6-21, all heroes by default): how many heroes the seed has. Link and the four Champions are always in it
+  (the game needs them for some missions), the rest are picked at random; the others leave the seed entirely (unlock
+  items, upgrades, level checks, weapons and weapon checks, their training challenges, their Royal Ancient Lab nodes, and
+  the quests behind those). An older YAML with 4 or 5 counts as 6. The
   Expansion Pass story missions stay. A story mission that forces a left-out hero plays as `story_party` says for a hero you don't have (`vanilla` plays as
   `free` here). `goal_hope_of_all_hyrule` needs every hero, so with it `max_heroes` is ignored. The every-hero goal
   counts only the seed's heroes.

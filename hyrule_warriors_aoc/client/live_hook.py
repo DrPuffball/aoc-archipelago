@@ -645,7 +645,7 @@ class LiveGame:
             raw = self.g.read(self._ptr(PROFILE) + S.WEAPON_CAPACITY_LEVEL, 1)
         except Exception:  # noqa: BLE001 (no profile to read: only the pool's own size counts)
             raw = None
-        limit = 20 + raw[0] if raw and raw[0] <= 40 else WEAPONS_PER_HERO
+        limit = 20 + raw[0] if raw and raw[0] <= S.WEAPON_CAPACITY_LIMIT else WEAPONS_PER_HERO
         return owned < min(limit, WEAPONS_PER_HERO)
 
     def give_weapon(self, name: str, wielder: str) -> str:
@@ -818,9 +818,9 @@ class LiveGame:
         prof = self._ptr(PROFILE)
         changed = []
         for offset, value in sorted(values.items()):
-            current = self.g.read(prof + offset, 1)  # (weapon capacity holds up to 4 + the lab's 30)
-            if current is None or current[0] > (40 if offset == S.WEAPON_CAPACITY_LEVEL else 10):
-                raise HookError("profile not recognised")
+            current = self.g.read(prof + offset, 1)  # (weapon capacity: the quests' 20 + the lab's 30)
+            if current is None or current[0] > (S.WEAPON_CAPACITY_LIMIT if offset == S.WEAPON_CAPACITY_LEVEL else 10):
+                raise HookError(f"profile not recognised: +{offset:#x} = {current[0] if current else 'unreadable'}")
             if current[0] != value:
                 for copy in (0, PROFILE_SAVED_COPY):
                     self._write(prof + copy + offset, bytes([value]))
@@ -1900,9 +1900,10 @@ class LiveGame:
                 wrote = True
         return wrote
 
-    def set_mission_locks(self, open_missions: set[str] | None) -> list[int]:
+    def set_mission_locks(self, open_missions: set[str] | None, left_out: set[str] = frozenset()) -> list[int]:
         """Make the game's own unlock rules follow the multiworld: every story mission in open_missions has no
-        prerequisites, every other one requires the final mission. None puts the vanilla rules back.
+        prerequisites, every other one requires the final mission (a mission in left_out, which the seed doesn't
+        have, its own clear: it never opens). None puts the vanilla rules back.
         Returns the records changed."""
         table = self._params(UNLOCKS)
         if self.g.read(table + 16 + 9 * S.UNLOCK_ROW_SIZE, 2) != b"\x00\x00":
@@ -1917,7 +1918,7 @@ class LiveGame:
             elif name in open_missions:
                 want = bytes(10)
             else:
-                want = struct.pack("<H", LOCK_RECORD) + bytes(8)
+                want = struct.pack("<H", record if name in left_out else LOCK_RECORD) + bytes(8)
             addr = table + 16 + record * S.UNLOCK_ROW_SIZE + S.UNLOCK_OFFSET
             if self.g.read(addr, len(want)) != want:
                 self._write(addr, want)

@@ -11,6 +11,9 @@ Hyrule Warriors Age of Calamity:
   goal_story_missions: 20              # story clears needed (2-28: 20 base + 8 DLC; more than the seed has = all)
   goal_challenges: 50                  # challenge clears also needed (0-168)
   goal_quests: 0                       # quests also needed (0 = none)
+  max_story_missions: 28               # a shorter run: only this many random story missions are in your seed (4-28; 28 = no limit)
+  max_challenge_missions: 194          # the same for challenges (0-194; 194 = no limit)
+  max_map_quests: 445                  # the same for map quests (0-445; 445 = no limit). A goal above a limit becomes the limit
   goal_all_heroes: false               # the goal also needs every hero
   goal_hope_of_all_hyrule: false       # the goal also needs The Hope of All Hyrule (100% map)
   goal_difficulty: any                 # any | easy | normal | hard | very_hard | apocalyptic (harder counts for easier)
@@ -55,7 +58,7 @@ Hyrule Warriors Age of Calamity:
   weapon_check_logic: after_story      # after_story | after_character
 
   # --- Heroes ---
-  max_heroes: 21                      # 4-21: Link + random heroes up to this; the rest (their items, checks, weapons, challenges) leave the seed
+  max_heroes: 21                      # 6-21: Link, the 4 Champions + random heroes up to this; the rest (their items, checks, weapons, challenges) leave the seed
   starting_character_count: 4          # random starting heroes (1-20)
   # starting_character_pool: [Link, Impa, Zelda]   # default: all 18 base heroes
   minimum_character_level: 1           # heroes are raised to at least this level (1-100)

@@ -1,4 +1,5 @@
 import itertools
+import os
 
 from BaseClasses import CollectionState
 from Fill import distribute_items_restrictive
@@ -18,7 +19,8 @@ class TestManySeeds(WorldTestBase):
 
     def test_every_combination_is_beatable_across_seeds(self) -> None:
         combos = itertools.product(SIDES, [False, True], ["vanilla", "shuffle_all", "items"], [0, 2], [0, 1], [(4, 100), (1, 20)], [0, 1], [0, 1, 2])
-        for side, dlc, order, gating, logic, (starters, density), party, goal in combos:
+        part, parts = map(int, os.environ.get("STRESS_PART", "0/1").split("/"))  # to run it in parallel pieces
+        for side, dlc, order, gating, logic, (starters, density), party, goal in itertools.islice(combos, part, None, parts):
             if (gating or goal == 1) and not side:
                 continue
             self.options = {

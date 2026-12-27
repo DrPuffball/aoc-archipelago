@@ -13,10 +13,10 @@ from .data_koroks import BALLOON_LINK, KOROK_BALLOONS, KOROK_RUNES, korok_locati
 from .data_quest_unlocks import GAME_QUEST_PREREQS
 from .data_rewards import ALL_GROUPS, FEATURE_CHALLENGES
 from .data_quests import CHAPTER_TWO_MISSIONS, QUEST_BY_NAME
-from .items import character_item, rune_item, unlock_item
+from .items import character_item, rune_item, uncertain_check, unlock_item
 from .data_lab import (FUTURE_OF_HYRULE, LAB_BY_NAME, LAB_MISSION_CONDITION, LAB_ROD_CONDITION, LAB_RUNE_CONDITION,
                        LAB_WEAPON_CONDITION)
-from .locations import (challenge_bonus_location, challenge_location, lab_location, mission_location, quest_location,
+from .locations import (challenge_bonus_location, challenge_location, extra_location, lab_location, mission_location, quest_location,
                         weapon_location)
 from .options import ChallengeLogic, GameMode, Goal, MissionUnlocks, SheikahRunes, StoryParty, WeaponCheckLogic
 HOPE_OF_ALL_HYRULE = "The Hope of All Hyrule"
@@ -89,6 +89,34 @@ def lab_needs(world, name: str) -> tuple[list[str], list[str]]:
         all_of.append(character_item(hero))
         any_of += [weapon_item(w) for w in weapons]
     return all_of, any_of
+
+
+def _seed_gate_parts(world: AgeOfCalamityWorld, gate: str):
+    """_gate_parts without the story missions the seed leaves out (max_story_missions). Only quests open from the start
+    still have a gate then (the others open by completions), and the client marks those done."""
+    all_of, any_of, count_of, count = _gate_parts(gate)
+    if world.story_capped:
+        have = {cleared_event(m) for m in world.mission_order} | {POST_STORY_EVENT}
+        all_of, any_of, count_of = ([e for e in part if e in have] for part in (all_of, any_of, count_of))
+        count = min(count, len(count_of))
+    return all_of, any_of, count_of, count
+
+
+def in_seed(world: AgeOfCalamityWorld, events: list[str]) -> list[str]:
+    """Any-of story clears without the missions the seed leaves out; the whole story when none is left."""
+    if not world.story_capped:
+        return events
+    have = {cleared_event(m) for m in world.mission_order}
+    return [e for e in events if not e.startswith("Cleared: ") or e in have] or [STORY_EVENT]
+
+
+def keep_progression_reachable(world: AgeOfCalamityWorld) -> None:
+    """max_story_missions / max_challenge_missions: see items.uncertain_check."""
+    if not world.capped:
+        return
+    for loc in world.multiworld.get_locations(world.player):
+        if loc.address is not None and uncertain_check(loc.name):
+            add_item_rule(loc, lambda item: not item.advancement)
 
 
 def quest_gate_open(gate: str, events: set[str]) -> bool:
@@ -252,6 +280,8 @@ def set_all_rules(world: AgeOfCalamityWorld) -> None:
     # and for what the node's own condition needs (lab_needs).
     for name in world.checked_lab:
         opens = LAB_BY_NAME[name].tier
+        if world.capped:  # (a small seed may not have that many clears)
+            opens = min(opens, len(world.completion_events) // 2)
         all_of, any_of = lab_needs(world, name)
         set_rule(world.get_location(lab_location(name)),
                  _rule(player, all_of, any_of, count_of=(COMPLETIONS,) if opens else (), count=opens))
@@ -262,8 +292,9 @@ def set_all_rules(world: AgeOfCalamityWorld) -> None:
             opens = side_open_count(world, "quest", name)
             rule = _rule(player, count_of=(COMPLETIONS,) if opens else (), count=opens)
         else:
-            all_of, any_of, count_of, count = _gate_parts(quest.gate)
-            all_of = all_of + [quest_event(q) for q in quest.quest_prereqs]
+            all_of, any_of, count_of, count = _seed_gate_parts(world, quest.gate)
+            all_of = all_of + [quest_event(q) for q in quest.quest_prereqs
+                               if q not in world.left_out_quests]  # (max_map_quests: only quests done from the start)
             all_of = all_of + [challenge_event(c) for c in quest.challenge_prereqs]
             rule = _rule(player, all_of, any_of, count_of, count)
 
@@ -311,6 +342,10 @@ def set_all_rules(world: AgeOfCalamityWorld) -> None:
         needs = [gate] + ([character_item(weapon.character)] if weapon.character else [])
         set_rule(world.get_location(weapon_location(name)), _rule(player, needs))
     set_progress_rules(world)
+    for name, n in world.extra_bonus_checks.items():  # sent with their quest, Korok seed or chest
+        rule = world.get_location(name).access_rule
+        for k in range(1, n + 1):
+            set_rule(world.get_location(extra_location(name, k)), rule)
 
 
 def hero_level_gate(level: int) -> list[str]:
@@ -360,7 +395,7 @@ def set_progress_rules(world: AgeOfCalamityWorld) -> None:
     player = world.player
     for hero, level in world.checked_hero_levels:
         set_rule(world.get_location(progress.hero_level_location(hero, level)),
-                 story_progress_rule(world, hero_level_gate(level), [character_item(hero)]))
+                 story_progress_rule(world, in_seed(world, hero_level_gate(level)), [character_item(hero)]))
     fusion = ["Weapon Fusion"] if world.options.weapon_fusion else []  # (the Smithy opens with it; world: progression)
     # Weapon levels: the hero, the Smithy (fusion raises any weapon's level) and the quests that raise the game's cap;
     # no story gate (user, 2026-12-05: "the only logic gating here would be the smithy upgrades that allow for weapons
@@ -376,7 +411,7 @@ def set_progress_rules(world: AgeOfCalamityWorld) -> None:
         _, _, (kind, source) = progress.MATERIALS[material]
         loc = world.get_location(progress.gathered_location(material, tier))
         if kind == "missions":  # its story missions give it again on every clear: any of them, replayed
-            set_rule(loc, _rule(player, any_of=[cleared_event(m) for m in source]))
+            set_rule(loc, _rule(player, any_of=[cleared_event(m) for m in source if m in world.mission_order]))
         else:
             set_rule(loc, _gather_rule(world, source, tier))
     for enemy, tier in world.checked_defeated:
@@ -385,7 +420,7 @@ def set_progress_rules(world: AgeOfCalamityWorld) -> None:
 
 def _gather_rule(world: AgeOfCalamityWorld, enemy: str, tier: int):
     """An enemy met through the story (Challenges Only: through challenge clears) or its own challenge."""
-    events = gather_gate(world, enemy, tier)
+    events = in_seed(world, gather_gate(world, enemy, tier))
     story = [e for e in events if e.startswith("Cleared: ") or e == STORY_EVENT]
     if world.game_mode != GameMode.option_challenges_only or not story:
         return _rule(world.player, any_of=events)
@@ -396,6 +431,7 @@ def _gather_rule(world: AgeOfCalamityWorld, enemy: str, tier: int):
 
 def apply_steady_rewards(world: AgeOfCalamityWorld) -> None:
     """Story clears never hold this player's own filler, so every clear pays out something real."""
+    world.steady_clears = []  # (pacing.front_load leaves useful items for them; pacing.relax_steady_rewards)
     if not world.options.steady_rewards:
         return
     player = world.player
@@ -412,7 +448,9 @@ def apply_steady_rewards(world: AgeOfCalamityWorld) -> None:
         location = world.get_location(mission_location(mission))
         if location.progress_type == LocationProgressType.EXCLUDED:
             continue  # after the goal: filler only
+        world.steady_clears.append(location)
         add_item_rule(
             location,
-            lambda item, p=player: item.player != p or item.classification != ItemClassification.filler,
+            lambda item, p=player: (item.player != p or item.classification != ItemClassification.filler
+                                    or not world.steady_clears),
         )

@@ -1,6 +1,8 @@
 {
 	"game": "Hyrule Warriors Age of Calamity",
+	"compatible_version": 7,
+	"version": 7,
 	"minimum_ap_version": "0.6.7",
-	"world_version": "0.9.102",
+	"world_version": "0.9.103",
 	"authors": []
 }

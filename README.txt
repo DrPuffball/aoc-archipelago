@@ -65,6 +65,9 @@ this apworld installed too. The defaults are the tested setup; the options most 
 - first_mission: which missions you can start on (default any story mission; random_early = chapters 1-2).
 - goal_story_missions / goal_challenges / goal_quests / goal_all_heroes: what the goal needs (default 20 of the 28
   story missions and 50 challenges). With final_mission_goal (on), The Future of Hyrule opens once you have them and clearing it wins.
+- max_story_missions / max_challenge_missions / max_map_quests: a shorter run with only that many random story missions,
+  challenges and quests (highest number = no limit). A goal above a limit becomes the limit; items that don't fit get extra
+  checks spread evenly over what is left (clears, quests, Korok seeds, chests).
 - game_mode: standard, story_only (every check on story missions, each clear opens the next) or challenges_only
   (every check on challenges, no story or map quests).
 - difficulty_checks / difficulty_lock: extra checks for harder clears, or clears below a difficulty don't count.
@@ -157,7 +160,7 @@ HOW THE RANDOMIZER WORKS
   own enemy types are only used with include_dlc and when your game has the DLC. keep_final_boss (on by default)
   keeps Calamity Ganon as the final boss, keep_lab_guardian (on by default) keeps the Guardian in Road to the Ancient
   Lab. With enemies shuffled or randomized, enemy defeat checks and monster-part material checks are left out.
-- max_heroes (4-21, all by default): Link plus random heroes up to the number; the rest leave the seed.
+- max_heroes (6-21, all by default): Link, the four Champions and random heroes up to the number; the rest leave the seed.
   goal_all_heroes counts only the seed's heroes; goal_hope_of_all_hyrule keeps every hero (the cap is ignored).
 - Rune requirements: Remote Bombs are needed to finish Revali, the Rito Warrior; Urbosa, the Gerudo Chief; and When
   Courage Fails: logic makes sure the bombs are reachable before it expects these clears. Some challenges, Royal Ancient Lab nodes, Korok seeds (14 of 134)

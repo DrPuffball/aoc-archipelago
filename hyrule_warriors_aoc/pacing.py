@@ -17,11 +17,11 @@ from Fill import fill_restrictive
 from worlds.generic.Rules import add_item_rule
 
 from .data import LEVEL_BAND_GATES
-from .data_challenges import CHALLENGE_BY_NAME
+from .data_challenges import CHALLENGE_BY_NAME, CHAMPIONS
 from .data_chests import chest_location
 from .data_koroks import korok_location
 from .data_quests import CHAPTER_TWO_MISSIONS, QUEST_BY_NAME
-from .items import UNLOCK_PREFIX
+from .items import CAPPED_ROOM, UNLOCK_PREFIX, character_item, uncertain_check
 from .regions import VICTORY_EVENT, cleared_event
 from .locations import mission_location, quest_location
 from .options import ChallengeLogic, MissionUnlocks
@@ -86,6 +86,36 @@ def candidate_locations(world: AgeOfCalamityWorld) -> dict[str, int]:
     return stages
 
 
+def kept_for_progression(world: AgeOfCalamityWorld) -> set[str]:
+    """max_story_missions / max_challenge_missions: progression only goes into the checks that surely work
+    (items.uncertain_check), so what is placed before the main fill leaves enough of those free (fuzz 24007,
+    2026-12-26: story pacing had filled the clears of a small seed with upgrades)."""
+    if not world.capped:
+        # (no limits: room for the Champions, who must fit before Calamity Strikes, and half of what is open from the
+        # start; seeds 2055 and 3079 of fuzz_fast.py, 2026-12-27: story pacing 100 had filled the early checks)
+        champions, early = _before_champions(world)
+        need = len(champions) + CAPPED_ROOM if champions else 0
+        state = CollectionState(world.multiworld)
+        state.sweep_for_advancements()
+        start = [loc.name for loc in world.multiworld.get_unfilled_locations(world.player)
+                 if loc.address is not None and loc.progress_type != LocationProgressType.EXCLUDED and loc.can_reach(state)]
+        return {*world.random.sample(early, min(need, len(early))),
+                *world.random.sample(start, (len(start) + 1) // 2)}
+    need = CAPPED_ROOM + sum(i.advancement and i.player == world.player for i in world.multiworld.itempool)
+    firm = [loc.name for loc in world.multiworld.get_unfilled_locations(world.player)
+            if loc.address is not None and loc.progress_type != LocationProgressType.EXCLUDED
+            and not uncertain_check(loc.name)]
+    # The checks open from the start come first: with story order the Champions must fit before Calamity Strikes, which
+    # sits early in a short story (fuzz 2026-12-27: 7% of such seeds failed while the free ones were picked at random)
+    state = CollectionState(world.multiworld)
+    state.sweep_for_advancements()
+    early = [n for n in firm if world.get_location(n).can_reach(state)]
+    if len(early) >= need:
+        return set(world.random.sample(early, need))
+    later = sorted(set(firm) - set(early))
+    return {*early, *world.random.sample(later, min(need - len(early), len(later)))}
+
+
 def front_load(world: AgeOfCalamityWorld) -> None:
     percent = world.options.story_pacing.value
     if world.options.mission_unlocks == MissionUnlocks.option_items:
@@ -103,9 +133,10 @@ def front_load(world: AgeOfCalamityWorld) -> None:
     if not power:
         return
     stages = candidate_locations(world)
+    kept = kept_for_progression(world)
     free = {
         loc.name: loc for loc in world.multiworld.get_unfilled_locations(player)
-        if loc.name in stages and loc.progress_type != LocationProgressType.EXCLUDED
+        if loc.name in stages and loc.name not in kept and loc.progress_type != LocationProgressType.EXCLUDED
     }
     if not free:
         return
@@ -116,6 +147,14 @@ def front_load(world: AgeOfCalamityWorld) -> None:
         names.sort()
     world.random.shuffle(power)
     count = min(len(power), round(len(power) * percent / 100), len(free))
+    # Required items need twice their number of checks to choose from (220 of them in 326 checks failed often)
+    needed = sum(1 for i in pool if i.player == player and i.advancement)
+    count = max(0, min(count, len(world.multiworld.get_unfilled_locations(player)) - 2 * needed))
+    # The clears kept free below only take real items (steady_rewards): leave enough of them for the main fill (random
+    # seed 15014, 2026-12-27: pacing 100 with a limit had placed every useful item, half of such seeds failed)
+    held = sum(1 for loc in world.steady_clears if not loc.item and loc.name not in free)
+    if held:
+        count = max(0, min(count, len(power) - 2 * held - 5))
 
     # Progression items (heroes, when logic uses them) are placed with the real fill so they can never be
     # locked behind themselves. The base state holds everything except the items about to be placed.
@@ -234,6 +273,8 @@ def exclude_post_goal(world: AgeOfCalamityWorld) -> list[str]:
                  if world.clear_checked(m) and world.get_location(mission_location(m)).can_reach(state)]
     from .locations import challenge_location  # the DLC story missions are story missions too: same share
     reachable += [c for c in getattr(world, "dlc_story", ()) if world.get_location(challenge_location(c)).can_reach(state)]
+    if world.any_cap:  # a mission or quest limit: every kind of check holds its share
+        reachable += [n for n, plain in other_holders(world).items() if world.get_location(plain).can_reach(state)]
     if moved:  # the dropped bonus checks come back on pre-goal clears (their items still need room)
         add_more_bonus_checks(world, reachable, moved)
     if shortage > 0:  # more bonus checks before the goal, each with a filler item
@@ -282,31 +323,74 @@ def _drop_post_goal_bonus(world: AgeOfCalamityWorld, post_goal: list) -> int:
 
 
 def _bonus_count(world: AgeOfCalamityWorld, name: str) -> int:
-    if name in getattr(world, "dlc_story", ()):
+    if name in world.checked_challenges:
         return world.challenge_bonus_checks.get(name, 0)
-    return world.bonus_checks.get(name, 0)
+    return world.bonus_checks.get(name, 0) or world.extra_bonus_checks.get(name, 0)
+
+
+def other_holders(world: AgeOfCalamityWorld) -> dict[str, str]:
+    """What holds extra checks besides the story missions with a mission or quest limit -> its plain check."""
+    from .data_chests import chest_location
+    from .locations import challenge_location, korok_name, quest_location
+    finds = [quest_location(q) for q in sorted(world.checked_quests)]
+    finds += [korok_name(s, i) for s, _, i in world.checked_koroks]
+    finds += [chest_location(m, i) for m, i in world.checked_chests]
+    return {**{c: challenge_location(c) for c in sorted(world.checked_challenges) if c not in world.dlc_story},
+            **{n: n for n in finds}}
+
+
+def _bonus_cap(world: AgeOfCalamityWorld, name: str) -> int:
+    from .locations import BONUS_PER_CAPPED_CHALLENGE, BONUS_PER_FIND, BONUS_PER_MISSION, BONUS_PER_QUEST
+    if name in world.mission_order or name in world.dlc_story:
+        return BONUS_PER_MISSION
+    if name.startswith("Quest: "):
+        return BONUS_PER_QUEST
+    return BONUS_PER_FIND if name.startswith(("Korok Seed: ", "Treasure Chest: ")) else BONUS_PER_CAPPED_CHALLENGE
+
+
+def _same_rules(world: AgeOfCalamityWorld, plain: str, extra: str) -> None:
+    """An extra check made after the rules were set needs what its plain check needs (story clears: their region)."""
+    source, target = world.get_location(plain), world.get_location(extra)
+    target.access_rule, target.item_rule = source.access_rule, source.item_rule
 
 
 def add_more_bonus_checks(world: AgeOfCalamityWorld, missions: list[str], count: int) -> int:
-    """Up to `count` more bonus checks spread over these story clears (BONUS_PER_MISSION each at most)."""
-    from .locations import BONUS_PER_MISSION, bonus_location, challenge_bonus_location, create_location
+    """Up to `count` more bonus checks spread over these story clears (BONUS_PER_MISSION each at most), and with a
+    mission or quest limit also over the other_holders in the list."""
+    from .locations import bonus_location, challenge_bonus_location, challenge_location, create_location, extra_location
+    side = world.get_region("Side Content")
     missions = [m for m in missions if m not in world.mission_order[:world.first_real_slot]]  # (a pre-cleared HF)
     added = 0
     while added < count:  # always the clear with the fewest so far: they come out even
-        open_missions = [m for m in missions if _bonus_count(world, m) < BONUS_PER_MISSION]
+        open_missions = [m for m in missions if _bonus_count(world, m) < _bonus_cap(world, m)]
         if not open_missions:
             break
         mission = min(open_missions, key=lambda m: _bonus_count(world, m))
-        if mission in getattr(world, "dlc_story", ()):  # a DLC story mission (a challenge record): its bonus list
+        if mission in world.checked_challenges:  # a DLC story mission (a challenge record) or a challenge
             k = world.challenge_bonus_checks.get(mission, 0) + 1
-            create_location(world, world.get_region("Side Content"), challenge_bonus_location(mission, k))
+            create_location(world, side, challenge_bonus_location(mission, k))
+            _same_rules(world, challenge_location(mission), challenge_bonus_location(mission, k))
             world.challenge_bonus_checks[mission] = k
+        elif mission not in world.slot_to_mission.values():  # a quest, Korok seed or chest (named by its check)
+            k = world.extra_bonus_checks.get(mission, 0) + 1
+            create_location(world, side, extra_location(mission, k))
+            _same_rules(world, mission, extra_location(mission, k))
+            world.extra_bonus_checks[mission] = k
         else:
             k = world.bonus_checks.get(mission, 0) + 1
             create_location(world, world.get_region(mission), bonus_location(mission, k))
             world.bonus_checks[mission] = k
         added += 1
     return added
+
+
+def relax_steady_rewards(world: AgeOfCalamityWorld) -> None:
+    """Fewer real items left than story clears that ask for one (steady_rewards): let them take filler, or the fill
+    fails. Only alone: in a multiworld the other players' items fit there too."""
+    still_open = sum(1 for loc in world.steady_clears if not loc.item)
+    useful = sum(1 for i in world.multiworld.itempool if i.player == world.player and not i.filler and not i.advancement)
+    if still_open and useful < still_open and world.multiworld.players == 1:
+        world.steady_clears.clear()
 
 
 def place_local_filler(world: AgeOfCalamityWorld) -> None:
@@ -324,9 +408,13 @@ def place_local_filler(world: AgeOfCalamityWorld) -> None:
         return
     free = [loc for loc in multiworld.get_unfilled_locations(player)
             if loc.address is not None and loc.progress_type != LocationProgressType.PRIORITY]
+    # (without limits all of them may take it: held back, our filler would have nowhere to go; fuzz_fast 2026-12-27)
+    if world.capped and (kept := kept_for_progression(world)):
+        free = [loc for loc in free if loc.name not in kept]
     world.random.shuffle(free)
     free.sort(key=lambda loc: loc.progress_type != LocationProgressType.EXCLUDED)  # excluded first (stable sort)
     world.random.shuffle(filler)
+    placed: set[int] = set()
     for loc in free:
         if not filler:
             break
@@ -335,8 +423,38 @@ def place_local_filler(world: AgeOfCalamityWorld) -> None:
             continue
         loc.place_locked_item(item)
         loc.locked = False  # (an ordinary check: collect/release treat it as any other)
-        filler.remove(item)
-        multiworld.itempool.remove(item)
+        # (items compare equal by name: take out this exact one, or a placed item stays in the pool; fuzz 2026-12-27)
+        filler = [i for i in filler if i is not item]
+        placed.add(id(item))
+    multiworld.itempool[:] = [i for i in multiworld.itempool if id(i) not in placed]
+
+
+def _before_champions(world: AgeOfCalamityWorld) -> tuple[list, list[str]]:
+    """The Champion items still to place, and the checks that can hold them: open with everything but the Champions."""
+    multiworld, player = world.multiworld, world.player
+    names = {character_item(c) for c in CHAMPIONS}
+    champions = [i for i in multiworld.itempool if i.player == player and i.name in names]
+    state = CollectionState(multiworld)
+    for item in multiworld.itempool:
+        if item.advancement and not (item.player == player and item.name in names):
+            state.collect(item, True)
+    state.sweep_for_advancements()
+    return champions, [loc.name for loc in multiworld.get_unfilled_locations(player)
+                       if loc.address is not None and loc.progress_type != LocationProgressType.EXCLUDED
+                       and not (world.capped and uncertain_check(loc.name)) and loc.can_reach(state)]
+
+
+def _give_champions_without_room(world: AgeOfCalamityWorld) -> None:
+    """In a short story few checks may open without the Champions (Calamity Strikes early in a short story): those
+    that don't fit there are given at the start."""
+    multiworld = world.multiworld
+    champions, early = _before_champions(world)
+    room = len(early)
+    world.random.shuffle(champions)
+    for item in champions[:max(0, len(champions) - max(room - 1, 0))]:
+        del multiworld.itempool[next(n for n, it in enumerate(multiworld.itempool) if it is item)]
+        multiworld.push_precollected(item)
+        multiworld.itempool.append(world.create_item(world.get_filler_item_name()))
 
 
 def ensure_room(world: AgeOfCalamityWorld) -> None:
@@ -354,7 +472,10 @@ def ensure_room(world: AgeOfCalamityWorld) -> None:
         if loc.item and loc.item.advancement and loc.item.name != VICTORY_EVENT:
             state.collect(loc.item, True, loc)
     room = sum(1 for loc in multiworld.get_unfilled_locations(player)
-               if loc.can_reach(state) and loc.progress_type != LocationProgressType.EXCLUDED)
+               if loc.can_reach(state) and loc.progress_type != LocationProgressType.EXCLUDED
+               and not (world.capped and uncertain_check(loc.name)))
+    _give_champions_without_room(world)
+    mine = [i for i in multiworld.itempool if i.player == player and i.advancement]
     surplus = len(mine) - (room - 2)  # keep a little slack for the fill
     if surplus <= 0:
         return

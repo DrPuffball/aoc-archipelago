@@ -49,7 +49,7 @@ from .options import (
 )
 
 CHAINED_MISSIONS = ("Calamity Strikes", "Water and Fire", "Air and Lightning")  # never the first mission
-WORLD_VERSION = "0.9.92"
+WORLD_VERSION = "0.9.103"  # (in slot data; keep equal to archipelago.json: test_logic_match checks it)
 
 # side_unlocks random: side content open from the start (at least this many challenges and quests each, when there
 # are that many) and how many more open after each completion.
@@ -57,6 +57,8 @@ RANDOM_SIDE_START = 10
 RANDOM_SIDE_MIN_EACH = 3
 RANDOM_SIDE_STEP = (2, 4)
 CHALLENGES_ONLY_STEP = (3, 8)  # Challenges Only: each clear opens 3-8 more (user, 2026-11-02)
+CHALLENGES_ONLY_LEAST = 10  # Challenges Only with max_challenge_missions: never fewer
+CAPPED_CHALLENGE_START = 3  # max_*_missions: challenges open from the start; each completion opens 1-3 more
 CHALLENGES_ONLY_GOAL = 50  # Challenges Only with goal_challenges 0
 CHALLENGES_ONLY_ITEM_START = 12  # Challenges Only with challenge unlock items: challenges unlocked from the start
 COMPLETIONS = rules.COMPLETIONS  # state counter of completion events (kept by collect/remove)
@@ -143,6 +145,13 @@ class AgeOfCalamityWorld(World):
     }
 
     # Filled in generate_early.
+    # max_story_missions / max_challenge_missions: missions the seed leaves out (closed in game)
+    left_out: list[str]
+    story_capped: bool = False
+    challenges_capped: bool = False
+    quests_capped: bool = False
+    left_out_quests: list[str] = []
+    extra_bonus_checks: dict[str, int] = {}  # quest / Korok / chest check -> extra checks sent with it
     characters: list[str]
     starting_characters: list[str]
     characters_matter: bool
@@ -233,8 +242,9 @@ class AgeOfCalamityWorld(World):
                                                           ("Chests", options.chest_checks)) if on}
         dlc = bool(options.include_dlc)
         self.characters = list(ALL_CHARACTERS if dlc else BASE_CHARACTERS)
-        # max_heroes (user, 2026-12-03): Link plus random heroes up to the cap; the rest leave the seed (their items,
-        # upgrades, level checks, weapons, and the challenges / quests that need them).
+        # max_heroes (user, 2026-12-03): Link, the four Champions (2026-12-27: after Calamity Strikes the game closes what
+        # needs one you don't have) and random heroes up to the cap; the rest leave the seed (their items, upgrades,
+        # level checks, weapons, and the challenges / quests that need them).
         self.game_mode = options.game_mode.value
         if options.goal_hope_of_all_hyrule and self.game_mode == GameMode.option_challenges_only:
             # (Challenges Only keeps every map quest closed, so the map can never reach 100%.)
@@ -245,9 +255,10 @@ class AgeOfCalamityWorld(World):
             # (user, 2026-12-03: the 100% map needs every challenge, some only left-out heroes can play: keep them all)
             logging.warning("%s: goal_hope_of_all_hyrule needs every hero: max_heroes %d ignored.", self.player_name, cap)
         elif cap < len(self.characters):
-            others = [c for c in self.characters if c != "Link"]
-            keep = set(self.random.sample(others, cap - 1))
-            self.characters = [c for c in self.characters if c == "Link" or c in keep]
+            always = ("Link", *CHAMPIONS)
+            others = [c for c in self.characters if c not in always]
+            keep = {*always, *self.random.sample(others, cap - len(always))}
+            self.characters = [c for c in self.characters if c in keep]
         if ut and "all_characters" in ut:
             self.characters = list(ut["all_characters"])
         self.excluded_heroes = [c for c in (ALL_CHARACTERS if dlc else BASE_CHARACTERS) if c not in self.characters]
@@ -255,6 +266,26 @@ class AgeOfCalamityWorld(World):
             logging.warning("%s: story_party vanilla can't force heroes the seed leaves out (max_heroes): using free.",
                             self.player_name)
             options.story_party.value = StoryParty.option_free
+        self.left_out, self.story_capped, self.challenges_capped = [], False, False
+        self.left_out_quests, self.quests_capped, self.extra_bonus_checks = [], False, {}
+        limits = (options.max_story_missions, options.max_challenge_missions, options.max_map_quests)
+        if options.goal_hope_of_all_hyrule and any(o.value < o.range_end for o in limits):
+            logging.warning("%s: goal_hope_of_all_hyrule needs every mission and quest: max_story_missions, "
+                            "max_challenge_missions and max_map_quests ignored.", self.player_name)
+            for o in limits:
+                o.value = o.range_end
+        if self.game_mode == GameMode.option_standard and options.max_map_quests.value < sum(
+                (bool(options.include_dlc) or not q.is_ex) and q.name not in UNUSED_QUESTS and
+                not q.name.startswith("The Hope of ") for q in QUESTS):
+            # The game opens some challenges by quests, which may not be in the seed: challenges open by completions
+            if options.side_unlocks == SideUnlocks.option_game_rules:
+                options.side_unlocks.value = SideUnlocks.option_shuffled
+                options.challenge_unlock_order.value = ChallengeUnlockOrder.option_vanilla
+                options.quest_unlock_order.value = QuestUnlockOrder.option_vanilla
+            if options.challenge_unlock_order == ChallengeUnlockOrder.option_vanilla:
+                logging.warning("%s: max_map_quests uses challenge_unlock_order randomized: the game opens some "
+                                "challenges by quests.", self.player_name)
+                options.challenge_unlock_order.value = ChallengeUnlockOrder.option_randomized
         if options.goal_all_heroes and options.goal == Goal.option_story:
             options.goal.value = Goal.option_story_and_all_characters
         self._apply_game_mode()
@@ -301,6 +332,7 @@ class AgeOfCalamityWorld(World):
         # replays its opening until it is cleared) and first_mission picks the mission of slot 2; with it, first_mission
         # picks slot 1's. Either way that is the first one you play (with unlock items: one of your starting unlocks).
         pick = MISSIONS[lo].name
+
         if options.first_mission != FirstMission.option_vanilla:
             any_mission = options.first_mission == FirstMission.option_random_any
             # (never The Future of Hyrule: the final-mission rule moved it to the end and put the last slot's mission
@@ -318,25 +350,32 @@ class AgeOfCalamityWorld(World):
             assigned[i], assigned[-1] = assigned[-1], assigned[i]
         self._keep_rune_missions_playable(assigned, lo, in_order=not unlock_items)
         if ut:
-            assigned = [ut["mission_slots"][s] for s in slots]
+            assigned = [ut["mission_slots"].get(s, m) for s, m in zip(slots, assigned)]  # (max_story_missions: fewer slots)
         self.slot_to_mission = dict(zip(slots, assigned))
         self.slot_prerequisites = {m.name: m.prerequisites for m in MISSIONS}
         self.mission_order = assigned
         self.story_chain: list[str] = []
-        if self.game_mode == GameMode.option_story_only and not unlock_items:  # (with items: as Standard's story)
+        self._pick_story(pick, lo, ut)
+        if self.story_capped:
+            self._plan_capped_story(pick, unlock_items, ut)
+        elif self.game_mode == GameMode.option_story_only and not unlock_items:  # (with items: as Standard's story)
             self._plan_story_chain(pick)
         elif self.game_mode == GameMode.option_challenges_only:  # no story but the pre-cleared first mission
             first = MISSIONS[0].name
             self.slot_to_mission, self.slot_prerequisites, self.mission_order = {first: first}, {first: ()}, [first]
             pick = first
         # With unlock items the story has no order: the player starts with a few unlocks for early missions.
-        early = [m.name for m in MISSIONS[lo:] if m.chapter <= 2 and m.name != pick]
-        count = min(options.starting_mission_unlocks.value, len(early) + 1) if unlock_items else 0
-        if count == 1 and options.story_party == StoryParty.option_vanilla:
+        early = [m.name for m in MISSIONS[lo:] if m.chapter <= 2 and m.name != pick and m.name not in self.left_out]
+        want = options.starting_mission_unlocks.value
+        if want == 1 and unlock_items and options.story_party == StoryParty.option_vanilla:
             # Fixed parties leave a single starting mission (one check) to begin the fill from: about 4 in 5 such seeds
             # failed to generate (option fuzz 2026-11-02). A second starting unlock always worked.
             logging.warning("%s: story_party vanilla with one starting mission unlock: using 2.", self.player_name)
-            count = 2
+            want = 2
+        if self.story_capped and len(early) < want - 1:  # too few early ones picked
+            early += [m for m in self.mission_order if m not in early and m not in (pick, FINAL_MISSION)
+                      and m not in CHAINED_MISSIONS and not self._needs_rune(m)]
+        count = min(want, len(early) + 1) if unlock_items else 0
         self.starting_unlocks = ([pick] + self.random.sample(early, count - 1)) if count else []
         if ut:
             self.starting_unlocks = list(ut.get("starting_unlocks", self.starting_unlocks))
@@ -401,6 +440,8 @@ class AgeOfCalamityWorld(World):
                                       if c in DLC_STORY_MISSIONS
                                       or not gone & set(CHALLENGE_BY_NAME[c].required_characters)
                                       and not any(c in BEAST_BATTLES.get(h, ()) for h in gone)]
+        self.active_challenges = [c for c in self.active_challenges if c not in self.left_out]
+        self._cap_challenges(ut)
         active = set(self.active_challenges)
         # Heroes gate any active challenge whose party the game fixes (e.g. boss challenges), so they must be progression.
         self.characters_matter |= any(CHALLENGE_BY_NAME[c].required_characters for c in self.active_challenges)
@@ -416,7 +457,9 @@ class AgeOfCalamityWorld(World):
             return alive[name]
 
         self.active_quests = [q.name for q in QUESTS if side and (dlc or not q.is_ex) and is_alive(q.name)
-                              and q.name not in UNUSED_QUESTS and self.game_mode not in (
+                              and q.name not in UNUSED_QUESTS
+                              # (a region's map never reaches 100% with missions left out)
+                              and not (self.capped and q.name.startswith("The Hope of ")) and self.game_mode not in (
                                   GameMode.option_challenges_only, GameMode.option_story_only)]
         # (0.9.90: Story Only hides map quests in the client; with Korok/chest checks on by default `side` is no longer
         # empty there, so quests are left out here too, or logic could expect a quest the player never sees)
@@ -507,7 +550,8 @@ class AgeOfCalamityWorld(World):
             # (No checks behind The Future of Hyrule when clearing it wins: those nodes keep the game's reward.)
             self.checked_lab = [n.name for n in LAB_NODES if n.name not in LAB_MISSION_CONDITION
                                 or LAB_MISSION_CONDITION[n.name] in self.active_challenges
-                                or (LAB_MISSION_CONDITION[n.name] == FUTURE_OF_HYRULE and not o.final_mission_goal)]
+                                or (LAB_MISSION_CONDITION[n.name] == FUTURE_OF_HYRULE and not o.final_mission_goal
+                                    and FUTURE_OF_HYRULE not in self.left_out)]
             if self.excluded_heroes:  # (max_heroes) nodes tied to a left-out hero: their weapon research, their ally node
                 self.checked_lab = [n for n in self.checked_lab
                                     if LAB_WEAPON_CONDITION.get(n, ("",))[0] not in self.excluded_heroes
@@ -544,9 +588,12 @@ class AgeOfCalamityWorld(World):
         self.unlock_quests = {q: g.item for g in ALL_GROUPS.values() if g.kind == "unlock" and self.group_copies.get(g.item)
                               for q in g.known}
         self.open_quests = start_done - set(self.item_quests) - set(self.unlock_quests)
+        self._cap_quests(ut)
         # challenges opened by quests in the game (Trial of the Ancients, fairy fountains): kept when those quests exist
         self.challenge_quests = {c: qs for c, qs in CHALLENGE_QUEST_PREREQS.items()
                                  if c in self.active_challenges and all(q in self.active_quests for q in qs)}
+        if self.any_cap and options.challenge_unlock_order != ChallengeUnlockOrder.option_vanilla:
+            self.challenge_quests = {}  # (such a quest may ask for something from a mission the seed left out)
         no_check = set(self.open_quests)  # open from the start: nothing to buy
         hope = {q for q in self.active_quests if q.startswith("The Hope of ")}
         no_check |= {"The Hope of All Hyrule"} | (set() if o.region_hope_checks else hope)
@@ -565,10 +612,16 @@ class AgeOfCalamityWorld(World):
                     seen.add(p)
                     needs(p, seen)
 
-        for q in self.checked_quests:
-            needs(q, set())
+        # (2026-12-27: also without a check of its own a quest the client locks counts as a completion and may open a
+        # challenge, Trial of the Ancients: until then the logic didn't know it needed the item)
+        for q in self.active_quests:
             if q in self.unlock_quests:
                 self.reward_progression.add(self.unlock_quests[q])
+        for qs in self.challenge_quests.values():
+            for q in qs:
+                needs(q, set())
+        for q in self.checked_quests:
+            needs(q, set())
         if self.fairy_locked and set(FEATURE_CHALLENGES["Fairy Fountains"]) & set(self.active_challenges):
             self.reward_progression.add("Feature: Fairy Fountains")
         self.checked_koroks = []
@@ -576,7 +629,7 @@ class AgeOfCalamityWorld(World):
             # Story Only: the story missions' seeds (no challenge holding one is in the run); Challenges Only: the 12
             # challenge seeds alone (the story is closed there)
             only = self.game_mode == GameMode.option_challenges_only
-            all_koroks = [k for k in locations.KOROKS if (k[1] == "mission" and not only) or (k[1] != "mission" and k[0] in active)]
+            all_koroks = [k for k in locations.KOROKS if (k[1] == "mission" and not only and k[0] not in self.left_out) or (k[1] != "mission" and k[0] in active)]
             names = {locations.korok_name(s, i): (s, k, i) for s, k, i in all_koroks}
             chosen = set(pick(list(names)))
             if ut:
@@ -586,7 +639,7 @@ class AgeOfCalamityWorld(World):
         if "Chests" in side:
             # (Challenges Only: only the Expansion Pass story's chests: those missions are challenges there)
             names = {chest_location(m, i): (m, i) for m, i in locations.CHESTS
-                     if (m not in DLC_CHESTS and self.game_mode != GameMode.option_challenges_only)
+                     if (m not in DLC_CHESTS and self.game_mode != GameMode.option_challenges_only and m not in self.left_out)
                      or (m in DLC_CHESTS and dlc and m in self.active_challenges)}
             chosen = set(ut["chest_ids"]) if ut and "chest_ids" in ut else set(pick(list(names)))
             self.checked_chests = [v for n, v in names.items() if n in chosen]
@@ -598,6 +651,9 @@ class AgeOfCalamityWorld(World):
         # A hero's basic weapon is no check: a new game already hands several out, and the client gives the rest.
         self.checked_weapons = [w for w in self.active_weapons if w not in BASIC_WEAPONS
                                 and f"Weapon: {w}" not in self.forced_items] if "Weapons" in side else []
+        if self.story_capped:
+            gates = {w.name: w.gate_mission for w in WEAPONS}
+            self.checked_weapons = [w for w in self.checked_weapons if gates[w] not in self.left_out]
         shuffled = options.side_unlocks == SideUnlocks.option_shuffled  # (old option: game_rules = both vanilla)
         self.challenge_random = (shuffled and options.challenge_unlock_order == ChallengeUnlockOrder.option_randomized
                                  or self.game_mode == GameMode.option_challenges_only)
@@ -642,10 +698,146 @@ class AgeOfCalamityWorld(World):
         ready = [c for c in self.challenge_item_unlocks if not CHALLENGE_BY_NAME[c].is_ex  # (works without the DLC)
                  and all(r == items.unlock_item(c) or r in start or r.startswith("Rune: ") or r in RODS
                          for r in rules.challenge_requirements(self, c))]
+        if self.challenges_capped and ready:  # a small seed starts with fewer
+            return self.random.sample(ready, min(len(ready), CHALLENGES_ONLY_ITEM_START,
+                                                 max(CAPPED_CHALLENGE_START, len(self.active_challenges) // 4)))
         if len(ready) < CHALLENGES_ONLY_ITEM_START:
             raise OptionError(f"{self.player_name}: too few challenges are playable at the start for challenge "
                               f"unlock items ({len(ready)}).")
         return self.random.sample(ready, CHALLENGES_ONLY_ITEM_START)
+
+    @property
+    def capped(self) -> bool:
+        """max_story_missions or max_challenge_missions leaves missions out of this seed."""
+        return self.story_capped or self.challenges_capped
+
+    @property
+    def any_cap(self) -> bool:
+        """A mission limit or max_map_quests is in force."""
+        return self.capped or self.quests_capped
+
+    def _cap_quests(self, ut: dict[str, Any] | None) -> None:
+        """max_map_quests (user, 2026-12-26): a random set of the map quests; the others leave the seed. Quests done from
+        the start don't count. With the game's own quest order a picked quest brings the quests it needs."""
+        pool = [q for q in self.active_quests if q not in self.open_quests and not q.startswith("The Hope of ")]
+        cap = self.options.max_map_quests.value
+        if ut:
+            out = set(ut.get("left_out_quests", ()))
+            keep = {q for q in pool if q not in out}
+        elif cap >= len(pool):
+            return
+        elif (self.options.side_unlocks == SideUnlocks.option_shuffled
+              and self.options.quest_unlock_order == QuestUnlockOrder.option_randomized):
+            keep = set(self.random.sample(pool, cap))
+        else:
+            allowed, keep = set(pool), set()
+            for q in self.random.sample(pool, len(pool)):
+                chain, todo = set(), [q]
+                while todo:
+                    name = todo.pop()
+                    if name in chain or name not in allowed:
+                        continue
+                    chain.add(name)
+                    todo += [*QUEST_BY_NAME[name].quest_prereqs, *GAME_QUEST_PREREQS.get(name, ())]
+                if len(keep | chain) <= cap:
+                    keep |= chain
+        self.left_out_quests = [q for q in pool if q not in keep]
+        if not self.left_out_quests:
+            return
+        self.quests_capped = True
+        if self.options.goal_quests.value > len(keep):
+            logging.info("%s: goal_quests %d lowered to %d (max_map_quests).", self.player_name,
+                         self.options.goal_quests.value, len(keep))
+            self.options.goal_quests.value = len(keep)
+        # (a region's map never reaches 100% with quests left out)
+        self.active_quests = [q for q in self.active_quests if q in keep or q in self.open_quests]
+
+    def _dlc_story_pool(self) -> list[str]:
+        """The Expansion Pass story missions this seed can have (none in Standard without any side content)."""
+        o = self.options
+        return list(DLC_STORY_MISSIONS) if o.include_dlc and (
+            o.side_content.value or self.game_mode == GameMode.option_story_only) else []
+
+    def _pick_story(self, first: str, lo: int, ut: dict[str, Any] | None) -> None:
+        """max_story_missions (user, 2026-12-26): a random set of the story missions (the Expansion Pass story too); the
+        others leave the seed. Always in it: the first mission, the goal mission, and the two that hand out the runes
+        with vanilla runes."""
+        o = self.options
+        if self.game_mode == GameMode.option_challenges_only:
+            return
+        pool = [m.name for m in MISSIONS[lo:]] + self._dlc_story_pool()
+        cap = o.max_story_missions.value
+        if ut:
+            out = set(ut.get("left_out_missions", ()))
+            self.left_out = [m for m in pool if m in out]
+        elif cap < len(pool):
+            keep = {first} | ({FINAL_MISSION} if o.final_mission_goal else set())
+            if o.sheikah_runes == SheikahRunes.option_vanilla:
+                keep |= set(rules.RUNE_SOURCE.values())
+            keep |= set(self.random.sample([m for m in pool if m not in keep], cap - len(keep)))
+            self.left_out = [m for m in pool if m not in keep]
+        if not self.left_out:
+            return
+        self.story_capped = True
+        size = len(pool) - len(self.left_out)
+        if o.goal_story_missions.value > size:
+            logging.info("%s: goal_story_missions %d lowered to %d (max_story_missions).", self.player_name,
+                         o.goal_story_missions.value, size)
+            o.goal_story_missions.value = size
+        # The game's own order hangs on story missions that aren't in the seed: side content opens by completions.
+        o.post_story_unlock.value = min(o.post_story_unlock.value, sum(m in MISSION_NAMES for m in pool) -
+                                        sum(m in MISSION_NAMES for m in self.left_out))
+        for option, random_order in ((o.challenge_unlock_order, ChallengeUnlockOrder.option_randomized),
+                                     (o.quest_unlock_order, QuestUnlockOrder.option_randomized)):
+            if option.value == type(option).option_vanilla:
+                logging.warning("%s: %s vanilla needs the whole story: max_story_missions uses randomized.",
+                                self.player_name, option.display_name)
+                option.value = random_order
+        o.side_unlocks.value = SideUnlocks.option_shuffled
+        if o.side_missions_per_unlock.value:
+            logging.warning("%s: max_story_missions ignores side_missions_per_unlock.", self.player_name)
+            o.side_missions_per_unlock.value = 0
+
+    def _plan_capped_story(self, first: str, unlock_items: bool, ut: dict[str, Any] | None) -> None:
+        """max_story_missions: the picked missions, each in a slot of its own name. With unlock items any order, else a
+        chain (each clear opens the next, as in Story Only)."""
+        if not unlock_items:
+            self._plan_story_chain(first)
+            return
+        last = [FINAL_MISSION] if self.options.final_mission_goal else []
+        order = [first] + [m for m in MISSION_NAMES if m not in self.left_out and m != first and m not in last] + last
+        if ut:
+            order = list(ut["mission_slots"].values())
+        self.mission_order = order
+        self.slot_to_mission = {m: m for m in order}
+        self.slot_prerequisites = {m: () for m in order}
+
+    def _cap_challenges(self, ut: dict[str, Any] | None) -> None:
+        """max_challenge_missions (user, 2026-12-26): a random set of the challenges; the others leave the seed."""
+        only = self.game_mode == GameMode.option_challenges_only
+        if self.game_mode == GameMode.option_story_only:
+            return
+        pool = [c for c in self.active_challenges if only or c not in DLC_STORY_MISSIONS]
+        limit = self.options.max_challenge_missions
+        # (its top value means no limit: Challenges Only has the Expansion Pass story on top of the 194)
+        cap = max(limit.value, CHALLENGES_ONLY_LEAST if only else 0) if limit.value < limit.range_end else len(pool)
+        if ut:
+            out = set(ut.get("left_out_challenges", ()))
+            gone = [c for c in pool if c in out]
+        elif cap < len(pool):
+            # (Challenges Only: a few that any party can play and that work without the DLC, to begin with)
+            keep = set(self.random.sample([c for c in pool if not CHALLENGE_BY_NAME[c].is_ex
+                                           and not CHALLENGE_BY_NAME[c].required_characters],
+                                          CAPPED_CHALLENGE_START)) if only else set()
+            keep |= set(self.random.sample([c for c in pool if c not in keep], cap - len(keep)))
+            gone = [c for c in pool if c not in keep]
+        else:
+            return
+        if not gone:
+            return
+        self.challenges_capped = True
+        self.left_out += gone
+        self.active_challenges = [c for c in self.active_challenges if c not in set(gone)]
 
     def _apply_game_mode(self) -> None:
         """Story Only / Challenges Only (user, 2026-11-02) override the options they replace."""
@@ -685,9 +877,12 @@ class AgeOfCalamityWorld(World):
         of Hyrule is the goal_story_missions-th."""
         o = self.options
         rest = [m.name for m in MISSIONS[(0 if self.hf_shuffled else 1):] if m.name != first]
-        if o.include_dlc:
-            rest += list(DLC_STORY_MISSIONS)
-        self.random.shuffle(rest)
+        rest += self._dlc_story_pool()
+        rest = [m for m in rest if m not in self.left_out]
+        if self.story_capped and self.game_mode == GameMode.option_standard:
+            rest = self._capped_order(rest)
+        else:
+            self.random.shuffle(rest)
         chain = ([] if self.hf_shuffled else [MISSIONS[0].name]) + [first] + rest
         if o.final_mission_goal and FINAL_MISSION in chain:
             chain.remove(FINAL_MISSION)
@@ -700,6 +895,18 @@ class AgeOfCalamityWorld(World):
         self.mission_order = base
         self.slot_to_mission = {m: m for m in base}
         self.slot_prerequisites = {m: ((chain[chain.index(m) - 1],) if chain.index(m) else ()) for m in base}
+
+    def _capped_order(self, missions: list[str]) -> list[str]:
+        """max_story_missions with story_order: the picked missions as mission_order says (the Expansion Pass story after
+        Calamity Strikes, as in the game)."""
+        order = self.options.mission_order
+        if order == MissionOrder.option_shuffle_all:
+            return self.random.sample(missions, len(missions))
+        chapter = {m.name: m.chapter for m in MISSIONS}
+        after = chapter[CALAMITY] + 0.5
+        spread = {m: self.random.random() for m in missions} if order == MissionOrder.option_shuffle_within_chapter else {}
+        return sorted((m for m in [*MISSION_NAMES, *DLC_STORY_MISSIONS] if m in missions),
+                      key=lambda m: (chapter.get(m, after), spread.get(m, 0)))  # (stable: vanilla order inside)
 
     def _needs_rune(self, mission: str) -> bool:
         """A story mission that can't be finished with the runes you start with (data.MISSION_RUNES)."""
@@ -756,6 +963,15 @@ class AgeOfCalamityWorld(World):
                   and self.quest_random]
         self.random.shuffle(challenges)
         self.random.shuffle(quests)
+        capped_at: dict[str, int] = {}
+        if self.any_cap and not only:
+            # A few challenges must not wait behind the many quests: each completion opens 1-3 of them
+            at, room = 0, CAPPED_CHALLENGE_START
+            for c in challenges:
+                if not room:
+                    at, room = at + 1, self.random.randint(1, 3)
+                capped_at[c], room = at, room - 1
+            challenges = []
         first = challenges[:RANDOM_SIDE_MIN_EACH] + quests[:RANDOM_SIDE_MIN_EACH]
         rest = [("c", c) for c in challenges[RANDOM_SIDE_MIN_EACH:]] + [("q", q) for q in quests[RANDOM_SIDE_MIN_EACH:]]
         self.random.shuffle(rest)
@@ -769,7 +985,7 @@ class AgeOfCalamityWorld(World):
         opens: dict[str, dict[str, int]] = {"c": {}, "q": {}}
         for (kind, name), at in zip(entries, thresholds):
             opens[kind][name] = at
-        return opens["c"], opens["q"]
+        return {**opens["c"], **capped_at}, opens["q"]
 
     def _plan_side_gates(self) -> None:
         """Compute how many side missions each story slot needs, lowering anything that could deadlock."""
@@ -840,7 +1056,7 @@ class AgeOfCalamityWorld(World):
 
         order = [m.name for m in MISSIONS]
         required = {slot: per * i for i, slot in enumerate(order)}
-        everything = counted_with({m.name for m in MISSIONS})
+        everything = counted_with(set(self.mission_order))
         self.side_counted = sorted(everything)
         if wants_goal:
             wanted = self.options.goal_side_missions.value
@@ -881,6 +1097,7 @@ class AgeOfCalamityWorld(World):
         rules.set_all_rules(self)
         self.post_goal_excluded = pacing.exclude_post_goal(self)
         rules.apply_steady_rewards(self)
+        rules.keep_progression_reachable(self)
         for loc in self.multiworld.get_locations(self.player):  # a harder clear needs what the clear itself needs
             base = getattr(loc, "difficulty_of", None)
             if base:
@@ -889,6 +1106,7 @@ class AgeOfCalamityWorld(World):
     def pre_fill(self) -> None:
         pacing.ensure_room(self)
         pacing.front_load(self)
+        pacing.relax_steady_rewards(self)
         pacing.place_local_filler(self)
 
     def collect(self, state, item) -> bool:
@@ -916,6 +1134,14 @@ class AgeOfCalamityWorld(World):
         for i, (slot, mission) in enumerate(self.slot_to_mission.items(), 1):
             need = self.slot_side_required.get(slot, 0)
             spoiler_handle.write(f"  {i:2}. {mission}" + (f"  (needs {need} side missions)" if need else "") + "\n")
+        if self.capped:
+            if self.dlc_story:
+                spoiler_handle.write(f"  Expansion Pass story in the seed: {', '.join(self.dlc_story)}\n")
+            spoiler_handle.write(f"  challenges in the seed ({len(self.goal_challenge_pool)}): "
+                                 f"{', '.join(self.goal_challenge_pool) or 'none'}\n")
+        if self.quests_capped:
+            quests = sorted(q for q in self.active_quests if q not in self.open_quests and not q.startswith("The Hope of "))
+            spoiler_handle.write(f"  quests in the seed ({len(quests)}): {', '.join(quests) or 'none'}\n")
 
     def _pick_progress_checks(self, ut: dict[str, Any] | None) -> None:
         """Hero/weapon level checks and gathering checks (0.9.90, all off by default; data_progress)."""
@@ -924,7 +1150,7 @@ class AgeOfCalamityWorld(World):
         self.checked_hero_levels = [(h, lv) for h in heroes for lv in progress.level_steps(
             o.hero_level_check_interval.value, o.hero_level_check_max.value)] if o.hero_level_checks else []
         top = 20  # the game's weapon level cap; the cap quests raise it (left out when the seed doesn't have them)
-        if "A Monumental Undertaking" in self.active_quests:
+        if "A Monumental Undertaking" in self.active_quests and not self.capped:
             top = 25 + (5 if "The Legendary Blacksmith" in self.active_quests else 0)
         self.checked_weapon_levels = [(h, lv) for h in heroes for lv in progress.level_steps(
             o.weapon_level_check_interval.value, min(o.weapon_level_check_max.value, top))] if o.weapon_level_checks else []
@@ -944,6 +1170,8 @@ class AgeOfCalamityWorld(World):
                     continue
                 if gate[0] == "missions" and self.game_mode == GameMode.option_challenges_only:
                     continue  # story mission rewards: no story in Challenges Only
+                if gate[0] == "missions" and all(m in self.left_out for m in gate[1]):
+                    continue  # every mission that gives it is left out (max_story_missions)
                 for t in tiers:
                     self.checked_gathered.append((name, t))
                     self.gather_counts[progress.gathered_location(name, t)] = progress.scaled(
@@ -1019,7 +1247,7 @@ class AgeOfCalamityWorld(World):
             if loc.address is None:
                 continue
             name = re.sub(r" \((Bonus \d+|Normal|Hard|Very Hard)\)$", "", loc.name.partition(": ")[2])
-            name = re.sub(r" #\d+$", "", name) if loc.name.startswith("Korok Seed: ") else name
+            name = re.sub(r" #\d+$", "", name) if loc.name.startswith(("Korok Seed: ", "Treasure Chest: ")) else name
             if name in ex:
                 out.append(loc.address)
         return sorted(out)
@@ -1105,6 +1333,11 @@ class AgeOfCalamityWorld(World):
             "goal_quest_pool": sorted(self.goal_quest_pool()),
             "goal_hope_of_all_hyrule": bool(self.options.goal_hope_of_all_hyrule),  # 0.9.87
             "dlc_story_missions": list(self.dlc_story),
+            "left_out_missions": [m for m in self.left_out if m in MISSION_NAMES or m in DLC_STORY_MISSIONS],
+            "left_out_challenges": [m for m in self.left_out if m not in MISSION_NAMES],  # max_*_missions: kept closed
+            "left_out_quests": list(self.left_out_quests),  # max_map_quests
+            "extra_bonus_ids": {name: [ids[locations.extra_location(name, k)] for k in range(1, n + 1)]
+                                for name, n in self.extra_bonus_checks.items()},
             "game_mode": self.game_mode,
             "story_chain": list(self.story_chain),
             "post_story_unlock": self.options.post_story_unlock.value,

@@ -37,6 +37,19 @@ def bonus_location(mission: str, index: int) -> str:
 BONUS_PER_CHALLENGE = 5  # 0.9.63: extra checks spread over challenge clears too (user: one clear sent too many)
 
 
+BONUS_PER_CAPPED_CHALLENGE = 30  # with max_challenge_missions: few challenges, so each holds more of the checks
+
+
+# With a mission or quest limit the other checks hold a share too, when the items don't fit (user, 2026-12-26)
+BONUS_PER_QUEST = 10
+BONUS_PER_FIND = 5  # Korok seeds and chests
+
+
+def extra_location(base: str, index: int) -> str:
+    """Extra check `index` of a quest, Korok seed or chest check (base: its location name)."""
+    return f"{base} (Bonus {index})"
+
+
 def challenge_bonus_location(challenge: str, index: int) -> str:
     return f"Challenge: {challenge} (Bonus {index})"
 
@@ -89,6 +102,16 @@ _RANGES = {
     # 0.9.74: the DLC story missions are story missions, so they hold as many bonus checks as one (6..50)
     "dlc_story_bonus": (5000, [challenge_bonus_location(c, k) for c in DLC_STORY_MISSIONS
                                for k in range(BONUS_PER_CHALLENGE + 1, BONUS_PER_MISSION + 1)]),
+    # max_challenge_missions: bonus checks 6..30 of the other challenges
+    "capped_challenge_bonus": (11000, [challenge_bonus_location(c.name, k) for c in CHALLENGES
+                                       if c.name not in DLC_STORY_MISSIONS
+                                       for k in range(BONUS_PER_CHALLENGE + 1, BONUS_PER_CAPPED_CHALLENGE + 1)]),
+    "quest_bonus": (20000, [extra_location(quest_location(q.name), k) for q in QUESTS
+                            for k in range(1, BONUS_PER_QUEST + 1)]),
+    "korok_bonus": (30000, [extra_location(korok_location(s, i), k) for s, _, i in KOROKS
+                            for k in range(1, BONUS_PER_FIND + 1)]),
+    "chest_bonus": (32000, [extra_location(chest_location(m, i), k) for m, i in CHESTS
+                            for k in range(1, BONUS_PER_FIND + 1)]),
     "lab": (5400, [lab_location(n.name) for n in LAB_NODES]),  # 0.9.81: Royal Ancient Lab nodes
     "chest": (5500, [chest_location(m, i) for m, i in CHESTS]),  # 0.9.90: story mission treasure chests
     # 0.9.90 progress checks (data_progress): every hero x every level / weapon level, every material / enemy x tier
@@ -101,7 +124,8 @@ _RANGES = {
 LOCATION_NAME_TO_ID: dict[str, int] = {}
 for _start, _names in _RANGES.values():
     assert len(_names) <= {0: 100, 100: 600, 700: 300, 1000: 200, 1200: 200, 1400: 400, 1800: 600, 2400: 1100, 3500: 1500,
-                       5000: 400, 5400: 100, 5500: 200, 6000: 3000, 9000: 1000, 10000: 500, 10500: 100}[_start],         _start
+                       5000: 400, 5400: 100, 5500: 200, 6000: 3000, 9000: 1000, 10000: 500, 10500: 100,
+                       11000: 9000, 20000: 10000, 30000: 2000, 32000: 2000}[_start],         _start
     for _i, _name in enumerate(_names):
         assert _name not in LOCATION_NAME_TO_ID, _name
         LOCATION_NAME_TO_ID[_name] = LOCATION_ID_BASE + _start + _i

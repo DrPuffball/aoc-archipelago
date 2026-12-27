@@ -26,6 +26,7 @@ import random
 import struct
 
 from ..data_enemies import ALLY_ROWS, DLC_ONLY, MISSION_ROWS, POOL, SQUAD_MEMBER
+from ..data_enemy_goals import DEFEAT_ALL_ROWS, KO_GOALS, SAME_TYPE_ROWS
 
 POOL_TIER = {name: tier for name, tier, _hp, _cls in POOL.values()}  # (a type name belongs to one tier)
 
@@ -154,6 +155,16 @@ KEEP_ENEMY_ROWS = {
     FINAL_MISSION_RECORD: frozenset(r for r, u, _c in MISSION_ROWS.get(FINAL_MISSION_RECORD, ()) if POOL[u][0] != FINAL_BOSS),
 }
 
+# Goals that count enemies (Discord report and user, 2026-12-26: "defeat X of enemy Y" missions often couldn't be finished):
+# the scripts wait for a number of KOs or for a list of units (data_enemy_goals, read from the scripts).
+# - KO_GOALS: smaller squads can leave too few enemies (Lizalfos Infestation: 295 KOs from 60 squads), so every regular
+#   enemy and every squad there stays; elites and bosses still change.
+# - DEFEAT_ALL_ROWS: regular enemies of one type that must all be defeated stay as they are.
+# - SAME_TYPE_ROWS: elites and bosses of one type that must all be defeated still change, all to one new type
+#   ("randomized" would give each its own while the goal names one).
+SAME_TYPE_KEY = {(record, row): min(rows) for record, groups in SAME_TYPE_ROWS.items()
+                 for rows in groups.values() for row in rows}
+
 
 def table(record: int, mode: str, seed: str, ally_mode: str = "vanilla", keep_final_boss: bool = True,
           keep_lab_guardian: bool = True, dlc: bool = True, mixed: bool = False) -> bytes:
@@ -176,9 +187,13 @@ def table(record: int, mode: str, seed: str, ally_mode: str = "vanilla", keep_fi
                 continue
             if keep_lab_guardian and side == "enemy" and record == LAB_MISSION_RECORD and POOL[unit][0] == LAB_GUARDIAN:
                 continue
-            new = new_unit(unit, side_mode, side_seed, record, row, mapping, dlc, mixed)
-            cls_new = new_class(cls, escort_type(cls, unit, new, side_mode, side_seed, record, row, mapping, dlc, mixed),
-                                dlc)
+            ko_goal = side == "enemy" and record in KO_GOALS
+            if side == "enemy" and POOL[unit][1] == "regular" and (ko_goal or row in DEFEAT_ALL_ROWS.get(record, ())):
+                continue
+            type_row = SAME_TYPE_KEY.get((record, row), row) if side == "enemy" else row
+            new = new_unit(unit, side_mode, side_seed, record, type_row, mapping, dlc, mixed)
+            cls_new = cls if ko_goal else new_class(
+                cls, escort_type(cls, unit, new, side_mode, side_seed, record, row, mapping, dlc, mixed), dlc)
             if new != unit or cls_new != cls:
                 words[2 * row] = (unit & 0xFFFF) | (new << 16)
                 words[2 * row + 1] = cls_new

@@ -103,6 +103,59 @@ class GoalChallenges(Range):
     default = 50  # (user, 2026-12-05; was 25 since the 2026-11-02 default run review)
 
 
+class MaxStoryMissions(Range):
+    """
+    The most story missions your seed has, for a shorter run. They are picked at random; the others leave the seed: no
+    checks, no unlock items, and they stay closed in the game.
+
+    The base game has 20, and include_dlc adds 8 (28 = no limit). The missions of your seed share the checks evenly with its
+    challenges, so with few missions each clear sends several. If goal_story_missions is higher than this, it becomes
+    this number. With final_mission_goal, The Future of Hyrule is always one of them; with vanilla Sheikah runes, so are
+    the two missions that give them. With mission_unlocks: story_order, each clear opens the next mission.
+    Not used with goal_hope_of_all_hyrule (the 100% map needs everything) or game_mode: challenges_only.
+    """
+
+    display_name = "Max Story Missions"
+    range_start = 4
+    range_end = 28
+    default = 28
+
+
+class MaxChallengeMissions(Range):
+    """
+    The most challenge missions your seed has, picked at random; the others hold no checks and stay closed in the game.
+
+    There are 168, or 194 with include_dlc (194 = no limit, 0 = no challenges). They share the checks evenly with your
+    story missions. If goal_challenges is higher than this, it becomes this number. Quests that need a left-out challenge
+    leave the seed too. game_mode: challenges_only always keeps at least 10.
+    With this or max_story_missions set, quests, lab nodes, weapon pickups and gathering checks never hold an item that
+    someone needs to progress: what they ask for may come from a mission your seed left out.
+    Not used with goal_hope_of_all_hyrule or game_mode: story_only.
+    """
+
+    display_name = "Max Challenge Missions"
+    range_start = 0
+    range_end = 194
+    default = 194
+
+
+class MaxMapQuests(Range):
+    """
+    The most map quests your seed has, picked at random; the others hold no checks and stay closed in the game.
+
+    There are 368, or 445 with include_dlc (445 = no limit, 0 = no quests). Services that open with the options or with an item
+    (shops, stables...) still work when their quest isn't picked. If goal_quests is higher than this, it becomes this
+    number. Not used with goal_hope_of_all_hyrule or the special game modes.
+    With any of the three limits set, items that don't fit get extra checks, spread evenly over the clears, challenges,
+    quests, Korok seeds and chests in your seed: one of those can then send several checks at once.
+    """
+
+    display_name = "Max Map Quests"
+    range_start = 0
+    range_end = 445
+    default = 445
+
+
 class GoalQuests(Range):
     """
     How many map quests the goal also needs, in any order (0 = none).
@@ -638,9 +691,10 @@ class IncludeDLC(DefaultOnToggle):
 
 class MaxHeroes(Range):
     """
-    How many heroes the seed has. Link is always one of them; the rest are picked at random. The others are left out
-    entirely: their unlock items, upgrades, level checks, weapons and weapon checks, and the challenges that need them
-    (a hero's own training, a Champion's Divine Beast battles) and the quests behind those. The Expansion Pass story
+    How many heroes the seed has. Link and the four Champions (Mipha, Daruk, Revali, Urbosa) are always in it, since the
+    game needs them for some missions; the rest are picked at random. The others are left out entirely: their unlock
+    items, upgrades, level checks, weapons and weapon checks, and the challenges that need them (such as a hero's own
+    training) and the quests behind those. The Expansion Pass story
     missions stay (they are a story chain). A story mission that forces a left-out hero plays as story_party says for a
     hero you don't have (Free swaps in one of yours, Borrowed lends them for that mission); story_party Vanilla plays
     as Free here. goal_hope_of_all_hyrule (the 100% map) needs every hero, so with it this is ignored. The default is
@@ -648,9 +702,13 @@ class MaxHeroes(Range):
     """
 
     display_name = "Max Heroes"
-    range_start = 4
+    range_start = 6
     range_end = 21
     default = 21
+
+    def __init__(self, value: int):
+        # (4 and 5 were allowed until 2026-12-27: an older YAML gets 6, not an error that stops the whole multiworld)
+        super().__init__(self.range_start if value in (4, 5) else value)
 
 
 class StartingCharacterCount(Range):
@@ -1104,6 +1162,9 @@ class EnemyRandomizer(Choice):
 
     mix_enemy_tiers lets elites and bosses change into each other (regular enemies still stay regular).
 
+    Missions that count enemies stay possible: where you must reach a number of KOs or defeat every enemy of one regular
+    type, those enemies stay as they are; elites and bosses still change (all the ones of one goal into the same type).
+
     An enemy's escort troops change with it. Challenges and Expansion Pass missions change too. The Expansion Pass's own
     enemy types (its new Wizzrobes, Moblin variants and others) are only used with include_dlc and when your game has
     the DLC. Needs the game mod the client installs. The setting is fixed for the seed (the client can't change it).
@@ -1237,6 +1298,9 @@ class AgeOfCalamityOptions(PerGameCommonOptions):
     difficulty_lock: DifficultyLock
     final_mission_goal: FinalMissionGoal
     goal_story_missions: GoalStoryMissions
+    max_story_missions: MaxStoryMissions
+    max_challenge_missions: MaxChallengeMissions
+    max_map_quests: MaxMapQuests
     post_story_unlock: PostStoryUnlock
     goal_challenges: GoalChallenges
     locked_features: LockedFeatures
@@ -1298,7 +1362,8 @@ class AgeOfCalamityOptions(PerGameCommonOptions):
 # checks, how story and side content open, then heroes, services, items, hints and pacing. Hidden older options sit in
 # no group.
 option_groups = [
-    OptionGroup("Game Mode and Goal", [GameMode, IncludeDLC, FinalMissionGoal, GoalStoryMissions, GoalChallenges, GoalQuests,
+    OptionGroup("Game Mode and Goal", [GameMode, IncludeDLC, FinalMissionGoal, GoalStoryMissions, GoalChallenges,
+                                       MaxStoryMissions, MaxChallengeMissions, MaxMapQuests, GoalQuests,
                                        GoalAllHeroes, GoalHopeOfAllHyrule, GoalDifficulty]),
     OptionGroup("What Holds Checks", [ChallengeChecks, QuestChecks, LabChecks, WeaponChecks, KorokChecks, ChestChecks,
                                       SideCheckDensity,
