@@ -23,6 +23,7 @@ class TestLeftOutChampion(_Base):
     def session(self) -> Session:
         slot = json.loads(json.dumps(self.world.fill_slot_data()))
         slot["all_characters"].remove("Mipha")
+        slot["opened_by_heroes"] = {CALAMITY: list(CHAMPIONS)}  # (as seeds before 0.9.104 say)
         return Session(slot)
 
     def test_calamity_strikes_opens_with_the_seeds_heroes(self) -> None:

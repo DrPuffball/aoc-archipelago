@@ -30,7 +30,6 @@ class SessionTests(WorldTestBase):
 
     def test_full_playthrough_reaches_goal(self) -> None:
         session = self.make_session()
-        session.unlocked_characters |= {"Mipha", "Daruk", "Revali", "Urbosa"}  # (Calamity Strikes needs them)
         reported = []
         while not session.goal_complete:
             available = session.available_missions()
@@ -82,7 +81,6 @@ class SessionExtrasTests(WorldTestBase):
 
     def test_goal_and_hints_and_tracker(self) -> None:
         session = self.make_session()
-        session.unlocked_characters |= {"Mipha", "Daruk", "Revali", "Urbosa"}  # (Calamity Strikes needs them)
         self.assertEqual(session.hints_due(), 0)
         while session.available_missions():
             session.on_mission_cleared(session.available_missions()[0])
@@ -1577,7 +1575,6 @@ class CollectedClearsOpenNothingTests(WorldTestBase):
         self.assertEqual(session.collected & set(session.mission_ids), set(session.mission_ids))
         self.assertEqual(set(session.available_missions()), before)  # the same missions open as before the collect
         self.assertEqual(session.counted(session.cleared_missions), set())  # nothing extra opens on the map
-        self.assertFalse(session.calamity_cleared)
 
 
 class CollectedClearsOpenNothingItemsTests(CollectedClearsOpenNothingTests):

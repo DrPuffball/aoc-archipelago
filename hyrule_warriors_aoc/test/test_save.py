@@ -492,6 +492,32 @@ class MissionLockTests(unittest.TestCase):
             self.assertEqual(self.fake.read(self.row(record), 10).hex(), hexed)
 
 
+    def test_champion_locks_come_out_and_go_back(self) -> None:
+        """Calamity Strikes closes nothing for want of a Champion (user, 2026-12-27)."""
+        from ..client import live_hook as H
+        holder, table = self.fake.base + 0x80000, self.fake.base + 0xE4000  # (the same holder as the missions)
+        quests = table + H.QUEST_UNLOCKS[2]
+        self.fake.put(holder + H.QUEST_UNLOCKS[1], struct.pack("<Q", table))
+        self.fake.put(quests, struct.pack("<II", H.QUEST_UNLOCK_ROWS, 0))
+        at_mission = {r: self.table + 16 + r * L.UNLOCK_ROW_SIZE + L.MISSION_CHAMPION_LOCK for r in L.CHAMPION_LOCKED_MISSIONS}
+        at_quest = {q: quests + 16 + q * H.QUEST_UNLOCK_SIZE + L.QUEST_CHAMPION_LOCK for q in L.CHAMPION_LOCKED_QUESTS}
+        for r, bits in L.CHAMPION_LOCKED_MISSIONS.items():
+            self.fake.put(at_mission[r], bytes([bits | 0x40]))  # (another bit of the byte: never touched)
+        for q, bits in L.CHAMPION_LOCKED_QUESTS.items():
+            self.fake.put(at_quest[q], struct.pack("<H", bits << 2 | 0x101))  # bits 0 and 8: other rules
+        self.assertEqual((len(at_mission), len(at_quest)), (46, 60))
+        self.assertEqual(self.game.set_champion_locks(False), 106)
+        self.assertEqual({self.fake.read(a, 1) for a in at_mission.values()}, {b"\x40"})
+        self.assertEqual({self.fake.read(a, 2) for a in at_quest.values()}, {struct.pack("<H", 0x101)})
+        self.assertEqual(self.game.set_champion_locks(False), 0)
+        self.assertEqual(self.game.set_champion_locks(True), 106)
+        self.assertEqual(self.fake.read(at_quest[455], 2), struct.pack("<H", 0x105))
+        self.assertEqual(self.fake.read(at_mission[175], 1), b"\x4f")
+        self.fake.put(at_quest[472], b"\x3d")  # not what the game has there: nothing is written at all
+        with self.assertRaises(H.HookError):
+            self.game.set_champion_locks(False)
+        self.assertEqual(self.fake.read(at_mission[175], 1), b"\x4f")
+
     def test_challenge_rows_follow_the_given_rules(self) -> None:
         from ..client import live_hook as H
         for record, hexed in L.VANILLA_CHALLENGE_UNLOCK.items():

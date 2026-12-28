@@ -627,8 +627,9 @@ def challenge_gate(name: str, by_level: bool, boss_goal: bool = False) -> str | 
 # Calamity Strikes "traps" every Champion who is not playable: afterwards the game greys out anything that needs one -
 # in its party, as an AI ally (Escorting the Injured: Sidon + ally Mipha) or as a Divine Beast's pilot - while before
 # it a locked Champion could still be an AI ally [confirmed in game 2026-10-28; a received (playable) Champion is never
-# trapped: Urbosa, and Mipha as soon as she was made playable; the rescue missions do not free them]. So (user rules)
-# Calamity Strikes opens only once all four Champions are yours, and opens Water and Fire / Air and Lightning itself.
+# trapped: Urbosa, and Mipha as soon as she was made playable]. The lock is a few bits in the game's unlock tables
+# (data_save, "Champion locks"); since 0.9.104 the client clears them, so nothing closes and Calamity Strikes waits for
+# nobody (user, 2026-12-27). Seeds from 0.9.66-0.9.103 say in their slot data that it needs all four Champions.
 CALAMITY = "Calamity Strikes"
 # Expansion Pass Wave 2 story (Guardian of Remembrance), in the game's order. With include_dlc they count as story
 # missions for the goal and open on the game's own prerequisites (After Calamity Strikes, The Great Plateau and each
@@ -657,15 +658,6 @@ BEAST_BATTLES = {
     "Revali": ("Protector of the Forest", "Like the Wind", "Through the Storm"),
     "Urbosa": ("Pursue the Yiga Clan!", "Two Chiefs", "Molduga Deluge"),
 }
-
-
-def champions_needed(name: str) -> tuple[str, ...]:
-    """The Champions a challenge needs once Calamity Strikes is cleared (in its party, as an AI ally, or its Divine
-    Beast's Champion)."""
-    from .data_save import MISSION_FORCED_HEROES
-    heroes = set(MISSION_FORCED_HEROES.get(name, ())) | set(CHALLENGE_BY_NAME[name].required_characters)
-    heroes |= {hero for hero, battles in BEAST_BATTLES.items() if name in battles}
-    return tuple(h for h in CHAMPIONS if h in heroes)
 
 
 # Challenges the game opens only after quests (unlock table row +0x10..+0x15, tools/RESEARCH.md session 10)

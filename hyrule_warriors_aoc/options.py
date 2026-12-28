@@ -691,8 +691,8 @@ class IncludeDLC(DefaultOnToggle):
 
 class MaxHeroes(Range):
     """
-    How many heroes the seed has. Link and the four Champions (Mipha, Daruk, Revali, Urbosa) are always in it, since the
-    game needs them for some missions; the rest are picked at random. The others are left out entirely: their unlock
+    How many heroes the seed has. Link and the four Champions (Mipha, Daruk, Revali, Urbosa) are always in it; the
+    rest are picked at random. The others are left out entirely: their unlock
     items, upgrades, level checks, weapons and weapon checks, and the challenges that need them (such as a hero's own
     training) and the quests behind those. The Expansion Pass story
     missions stay (they are a story chain). A story mission that forces a left-out hero plays as story_party says for a

@@ -1011,11 +1011,18 @@ published, since it holds local paths). This file is its curated summary.
 
 ### Missions closed for want of a Champion [confirmed in game, 2026-10-28]
 Once Calamity Strikes is cleared the game greys out every mission and challenge that needs a Champion who isn't playable: in its
-party, as an AI ally (Escorting the Injured) or as a Divine Beast pilot. The unlock rows don't show this. So every seed holds all
-four Champions (max_heroes is 6 or more), and the client opens such missions only once the Champion has arrived.
+party, as an AI ally (Escorting the Injured) or as a Divine Beast pilot. The rule is in the unlock tables [read from the map's code,
+confirmed on Eden and Ryujinx 2026-12-27 by clearing it]: missions, low four bits of row byte +0x21 (1 Mipha, 2 Daruk, 4 Revali,
+8 Urbosa; 46 rows); quests, bits 2-5 of the u16 at +0x22 in the same order (60 rows). The map closes a row (0xDE0828, 0xDE13D0 missions,
+0xDE0C44, 0xDE15DC quests; the same test in 0xE1BF90 and 0xEF9170) when Calamity Strikes (record 17) is cleared, that Champion's rescue
+(18 Mipha and Daruk, 20 Revali and Urbosa) is open but not cleared, and the Champion isn't playable. With the bits at 0 nothing closes:
+since 0.9.104 the client clears them (`live_hook.set_champion_locks`; rows in `data_save`). Such missions work without the Champion:
+Might of a Divine Beast (Vah Ruta) with Mipha locked and Polishing His Technique (Yunobo) with Daruk locked both played.
 
 ### Mission script timers [read live from a stuck mission, 2026-12-26]
 Script object S = `[[main+0x2780A80]+0x28]`: 16 timers at S+0x12C390 (u32, 1/60 s), their running marks at S+0x12C3D0, events done = bit array at
 S+0x12C514 (by event id), event flags S+0x12C510. Script commands: 190 = start timer, 200 = stop, 210 = set to 0; condition `10, 0, timer, minutes,
 seconds, 3` = at least that long. Starting a timer stores the current whole step (`main+0x26A2284`) as its mark, so a timer started on an update with
 step 0 (only possible above 60 FPS with a step-based speed fix) never runs and the mission waits for ever [read; seen in Calamity Strikes].
+The mark is only tested for zero (0x718844). Fix in the game mod since 0.9.104: the five places that store it (0x6D6968, 0x6E7C94, 0x6F3AF8,
+0x7644E0, 0x878644) read the frame rate at `main+0x26A2280` instead, which is never 0.

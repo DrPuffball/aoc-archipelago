@@ -579,6 +579,7 @@ class AoCContext(CommonContext):
         self._challenges_logged = False
         self._first_mission_noted = False
         self._quest_rows_ok = True
+        self._champion_locks_ok = True
         self._lab_ok = self._quest_table_ok = True
         self._lab_scan_at = 0.0
         self._selection: tuple[int, int] | None = None
@@ -1021,6 +1022,16 @@ class AoCContext(CommonContext):
                 self.overlay.show(f"{name}: waits for {', '.join(waiting[name])}")
                 self._tip(f"{name} opens once you have {' and '.join(waiting[name])}")
             self._hero_waits_told |= set(waiting)
+            if self._champion_locks_ok:
+                try:  # nothing closes after Calamity Strikes for want of a Champion (user, 2026-12-27)
+                    if n := self.live.set_champion_locks(False):
+                        map_changed = True
+                        probe_logger.info("Champion locks off: %d missions and quests stay open after Calamity Strikes "
+                                          "without their Champion.", n)
+                except HookError as e:  # (never let this one feature drop the game connection)
+                    self._champion_locks_ok = False
+                    logger.warning("The game may close some missions after Calamity Strikes until you have their "
+                                   "Champion: %s", e)
             if self.live.set_challenge_locks(self.session.challenge_unlocks()):
                 map_changed = True
                 if not self._challenges_logged:
@@ -1399,7 +1410,8 @@ class AoCContext(CommonContext):
             if self.session.world_version != WORLD_VERSION:
                 logger.warning(
                     "This seed was made with world version %s and this client is %s. A newer client can play an older "
-                    "seed (seeds made before 0.9.103 say 0.9.92 here); with an older client, update the apworld.",
+                    "seed (seeds made before 0.9.103 say 0.9.92 here); with an older client, update the apworld: since "
+                    "0.9.104 the client keeps missions open after Calamity Strikes, and new seeds count on it.",
                     self.session.world_version, WORLD_VERSION)
             logger.info(self.session.goal_summary())
             if self._rescue_task is None or self._rescue_task.done():

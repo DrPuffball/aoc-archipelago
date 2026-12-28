@@ -167,8 +167,9 @@ HOW THE RANDOMIZER WORKS
   and treasure chests (14 of 181) need a rune or rod too; the six still-balloon Korok seeds need Link (his arrows)
   or Stasis. Logic and Universal Tracker know exactly which: the list comes
   from the game's own data (REVERSE_ENGINEERING.md). /todo marks a story mission you can't finish yet.
-- Story safety: Calamity Strikes needs Mipha, Daruk, Revali and Urbosa (the game traps any Champion you don't have
-  after it). Other story missions, including Water and Fire and Air and Lightning, follow the seed's order.
+- Nothing locks after Calamity Strikes: the game closes missions and quests there until you have their Champion; the
+  client switches that rule off. Every story mission, Calamity Strikes too, follows the seed's order. (In seeds made
+  before 0.9.104 Calamity Strikes still waits for Mipha, Daruk, Revali and Urbosa.)
 - Heroes you don't have are locked (never during a battle); story missions put your own heroes in their forced party
   slots.
 - When another player releases or collects, quests whose checks are gone are completed for you (with their reward

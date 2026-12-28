@@ -49,7 +49,7 @@ from .options import (
 )
 
 CHAINED_MISSIONS = ("Calamity Strikes", "Water and Fire", "Air and Lightning")  # never the first mission
-WORLD_VERSION = "0.9.103"  # (in slot data; keep equal to archipelago.json: test_logic_match checks it)
+WORLD_VERSION = "0.9.104"  # (in slot data; keep equal to archipelago.json: test_logic_match checks it)
 
 # side_unlocks random: side content open from the start (at least this many challenges and quests each, when there
 # are that many) and how many more open after each completion.
@@ -242,8 +242,8 @@ class AgeOfCalamityWorld(World):
                                                           ("Chests", options.chest_checks)) if on}
         dlc = bool(options.include_dlc)
         self.characters = list(ALL_CHARACTERS if dlc else BASE_CHARACTERS)
-        # max_heroes (user, 2026-12-03): Link, the four Champions (2026-12-27: after Calamity Strikes the game closes what
-        # needs one you don't have) and random heroes up to the cap; the rest leave the seed (their items, upgrades,
+        # max_heroes (user, 2026-12-03): Link, the four Champions (2026-12-27; most heroes' missions the game ties to one
+        # are theirs) and random heroes up to the cap; the rest leave the seed (their items, upgrades,
         # level checks, weapons, and the challenges / quests that need them).
         self.game_mode = options.game_mode.value
         if options.goal_hope_of_all_hyrule and self.game_mode == GameMode.option_challenges_only:
@@ -336,15 +336,14 @@ class AgeOfCalamityWorld(World):
         if options.first_mission != FirstMission.option_vanilla:
             any_mission = options.first_mission == FirstMission.option_random_any
             # (never The Future of Hyrule: the final-mission rule moved it to the end and put the last slot's mission
-            # first - Calamity Strikes, which needs all four Champions: the fill failed, option fuzz 2026-11-02)
+            # first: the fill failed, option fuzz 2026-11-02)
             pick = self.random.choice([m.name for m in MISSIONS[lo:]
                                        if (any_mission or m.chapter <= 2) and m.name not in CHAINED_MISSIONS
                                        and m.name != FINAL_MISSION and not self._needs_rune(m.name)])
             i = assigned.index(pick)
             assigned[lo], assigned[i] = assigned[i], assigned[lo]
         # (0.9.66-0.9.71 pinned Calamity Strikes and the rescues to their story slots. The user saw no Champion trap
-        # once all four were received, so since 0.9.72 they are shuffled like any mission and have unlock items;
-        # Calamity Strikes still needs the four Champions.)
+        # once all four were received, so since 0.9.72 they are shuffled like any mission and have unlock items.)
         if options.final_mission_goal:  # the goal mission sits in the last story slot (and is never the first)
             i = assigned.index(FINAL_MISSION)
             assigned[i], assigned[-1] = assigned[-1], assigned[i]
@@ -414,7 +413,7 @@ class AgeOfCalamityWorld(World):
         self.boss_goal = boss_goal
         self.characters_matter = bool(side) or vanilla_party or options.goal == Goal.option_story_and_all_characters
         self.characters_matter |= bool(self.party_needs)
-        self.characters_matter = True  # 0.9.66: Calamity Strikes needs the four Champions (heroes are progression)
+        self.characters_matter = True  # 0.9.66: heroes are always progression
         if options.local_filler:
             options.local_items.value |= set(FILLER_ITEMS)
         density = options.side_check_density.value / 100
@@ -888,6 +887,13 @@ class AgeOfCalamityWorld(World):
             chain.remove(FINAL_MISSION)
             chain.insert(max(2, min(o.goal_story_missions.value, len(chain) + 1) - 1), FINAL_MISSION)
         self._keep_rune_missions_playable(chain, 0 if self.hf_shuffled else 1, in_order=True)
+        if (o.final_mission_goal and FINAL_MISSION in chain and o.sheikah_runes == SheikahRunes.option_vanilla
+                and (o.goal_challenges.value or o.goal_quests.value)):
+            # The goal mission waits for challenges and quests, which can need a rune: the missions that hand the runes out
+            # come before it (seed 120270 of fuzz_fast.py, 2026-12-27: Remote Bombs behind the goal, not beatable)
+            chain.remove(FINAL_MISSION)
+            at = max((chain.index(m) + 1 for m in set(rules.RUNE_SOURCE.values()) if m in chain), default=0)
+            chain.insert(max(at, 2, min(o.goal_story_missions.value, len(chain) + 1) - 1), FINAL_MISSION)
         if self.ut_data and self.ut_data.get("story_chain"):
             chain = list(self.ut_data["story_chain"])
         self.story_chain = chain
@@ -1321,8 +1327,9 @@ class AgeOfCalamityWorld(World):
             "calamity_unlock_item": 1,
             "final_goal": int(bool(self.options.final_mission_goal)),
             "challenge_quests": {c: list(q) for c, q in getattr(self, "challenge_quests", {}).items()},  # Calamity Strikes has an unlock item (mission_unlocks: items) since 0.9.72
-            # 0.9.66+: Calamity Strikes opens once all four Champions are yours (no unlock item)
-            "opened_by_heroes": {CALAMITY: list(CHAMPIONS)},
+            # (0.9.66-0.9.103: Calamity Strikes waited for all four Champions, since the game then closed what needs a
+            # missing one. The client takes that lock out of the game since 0.9.104: live_hook.set_champion_locks)
+            "opened_by_heroes": {},
             "all_characters": list(self.characters),
             "goal_side_missions": self.goal_side_required,
             "goal_difficulty": self.options.goal_difficulty.value,

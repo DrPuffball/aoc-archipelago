@@ -17,11 +17,11 @@ from Fill import fill_restrictive
 from worlds.generic.Rules import add_item_rule
 
 from .data import LEVEL_BAND_GATES
-from .data_challenges import CHALLENGE_BY_NAME, CHAMPIONS
+from .data_challenges import CHALLENGE_BY_NAME
 from .data_chests import chest_location
 from .data_koroks import korok_location
 from .data_quests import CHAPTER_TWO_MISSIONS, QUEST_BY_NAME
-from .items import CAPPED_ROOM, UNLOCK_PREFIX, character_item, uncertain_check
+from .items import CAPPED_ROOM, UNLOCK_PREFIX, uncertain_check
 from .regions import VICTORY_EVENT, cleared_event
 from .locations import mission_location, quest_location
 from .options import ChallengeLogic, MissionUnlocks
@@ -91,22 +91,19 @@ def kept_for_progression(world: AgeOfCalamityWorld) -> set[str]:
     (items.uncertain_check), so what is placed before the main fill leaves enough of those free (fuzz 24007,
     2026-12-26: story pacing had filled the clears of a small seed with upgrades)."""
     if not world.capped:
-        # (no limits: room for the Champions, who must fit before Calamity Strikes, and half of what is open from the
-        # start; seeds 2055 and 3079 of fuzz_fast.py, 2026-12-27: story pacing 100 had filled the early checks)
-        champions, early = _before_champions(world)
-        need = len(champions) + CAPPED_ROOM if champions else 0
+        # (no limits: half of what is open from the start; seeds 2055 and 3079 of fuzz_fast.py, 2026-12-27: story pacing
+        # 100 had filled the early checks)
         state = CollectionState(world.multiworld)
         state.sweep_for_advancements()
         start = [loc.name for loc in world.multiworld.get_unfilled_locations(world.player)
                  if loc.address is not None and loc.progress_type != LocationProgressType.EXCLUDED and loc.can_reach(state)]
-        return {*world.random.sample(early, min(need, len(early))),
-                *world.random.sample(start, (len(start) + 1) // 2)}
+        return set(world.random.sample(start, (len(start) + 1) // 2))
     need = CAPPED_ROOM + sum(i.advancement and i.player == world.player for i in world.multiworld.itempool)
     firm = [loc.name for loc in world.multiworld.get_unfilled_locations(world.player)
             if loc.address is not None and loc.progress_type != LocationProgressType.EXCLUDED
             and not uncertain_check(loc.name)]
-    # The checks open from the start come first: with story order the Champions must fit before Calamity Strikes, which
-    # sits early in a short story (fuzz 2026-12-27: 7% of such seeds failed while the free ones were picked at random)
+    # The checks open from the start come first (fuzz 2026-12-27: 7% of short seeds in story order failed while the free
+    # ones were picked at random)
     state = CollectionState(world.multiworld)
     state.sweep_for_advancements()
     early = [n for n in firm if world.get_location(n).can_reach(state)]
@@ -127,8 +124,7 @@ def front_load(world: AgeOfCalamityWorld) -> None:
         return
     player = world.player
     pool = world.multiworld.itempool
-    # useful items only: progression (heroes, the Champions Calamity Strikes needs) is left to the normal fill, which
-    # can't strand them (placing them here sometimes failed generation once Calamity Strikes needed the Champions)
+    # useful items only: progression (heroes) is left to the normal fill, which can't strand it
     power = [i for i in pool if i.player == player and not i.filler and not i.advancement]
     if not power:
         return
@@ -429,34 +425,6 @@ def place_local_filler(world: AgeOfCalamityWorld) -> None:
     multiworld.itempool[:] = [i for i in multiworld.itempool if id(i) not in placed]
 
 
-def _before_champions(world: AgeOfCalamityWorld) -> tuple[list, list[str]]:
-    """The Champion items still to place, and the checks that can hold them: open with everything but the Champions."""
-    multiworld, player = world.multiworld, world.player
-    names = {character_item(c) for c in CHAMPIONS}
-    champions = [i for i in multiworld.itempool if i.player == player and i.name in names]
-    state = CollectionState(multiworld)
-    for item in multiworld.itempool:
-        if item.advancement and not (item.player == player and item.name in names):
-            state.collect(item, True)
-    state.sweep_for_advancements()
-    return champions, [loc.name for loc in multiworld.get_unfilled_locations(player)
-                       if loc.address is not None and loc.progress_type != LocationProgressType.EXCLUDED
-                       and not (world.capped and uncertain_check(loc.name)) and loc.can_reach(state)]
-
-
-def _give_champions_without_room(world: AgeOfCalamityWorld) -> None:
-    """In a short story few checks may open without the Champions (Calamity Strikes early in a short story): those
-    that don't fit there are given at the start."""
-    multiworld = world.multiworld
-    champions, early = _before_champions(world)
-    room = len(early)
-    world.random.shuffle(champions)
-    for item in champions[:max(0, len(champions) - max(room - 1, 0))]:
-        del multiworld.itempool[next(n for n, it in enumerate(multiworld.itempool) if it is item)]
-        multiworld.push_precollected(item)
-        multiworld.itempool.append(world.create_item(world.get_filler_item_name()))
-
-
 def ensure_room(world: AgeOfCalamityWorld) -> None:
     """Every progression item of this world must fit in a check that can be reached before the story is beaten
     (after it, most checks need a hero, so a hero there could lock itself away). When there are fewer such checks
@@ -474,7 +442,6 @@ def ensure_room(world: AgeOfCalamityWorld) -> None:
     room = sum(1 for loc in multiworld.get_unfilled_locations(player)
                if loc.can_reach(state) and loc.progress_type != LocationProgressType.EXCLUDED
                and not (world.capped and uncertain_check(loc.name)))
-    _give_champions_without_room(world)
     mine = [i for i in multiworld.itempool if i.player == player and i.advancement]
     surplus = len(mine) - (room - 2)  # keep a little slack for the fill
     if surplus <= 0:

@@ -1928,13 +1928,7 @@ class LiveGame:
     def set_quest_locks(self, rows: dict[str, tuple[tuple[int, ...], tuple[int, ...]]]) -> list[str]:
         """Rewrite quest rows of the quest unlock table: quest -> (records, quests) it needs (up to five each).
         Returns the quests whose row changed."""
-        holder = self.g.u64(QUEST_UNLOCKS[0])
-        table = self.g.u64(holder + QUEST_UNLOCKS[1]) if holder else None
-        if not table:
-            raise HookError("quest unlock table not loaded")
-        table += QUEST_UNLOCKS[2]
-        if self.g.read(table, 8) != struct.pack("<II", QUEST_UNLOCK_ROWS, 0):
-            raise HookError("quest unlock table not recognised")
+        table = self._quest_unlock_table()
         changed = []
         for name, (records, quests) in sorted(rows.items()):
             i = S.QUEST_STATE_IDS[name]
@@ -1947,6 +1941,40 @@ class LiveGame:
                 self._write(addr, want)
                 changed.append(name)
         return changed
+
+    def _quest_unlock_table(self) -> int:
+        holder = self.g.u64(QUEST_UNLOCKS[0])
+        table = self.g.u64(holder + QUEST_UNLOCKS[1]) if holder else None
+        if not table:
+            raise HookError("quest unlock table not loaded")
+        table += QUEST_UNLOCKS[2]
+        if self.g.read(table, 8) != struct.pack("<II", QUEST_UNLOCK_ROWS, 0):
+            raise HookError("quest unlock table not recognised")
+        return table
+
+    def set_champion_locks(self, locked: bool) -> int:
+        """Whether the game may close missions and quests for want of a Champion after Calamity Strikes (data_save,
+        "Champion locks"). False takes the lock out of every row, True puts the game's own back. All rows are checked
+        before the first write. Returns how many rows changed."""
+        missions = self._params(UNLOCKS)
+        if self.g.read(missions + 16 + 9 * S.UNLOCK_ROW_SIZE, 2) != b"\x00\x00":
+            raise HookError("mission unlock table not recognised")
+        writes = []
+        for table, row_size, offset, shift, rows in (
+                (missions, S.UNLOCK_ROW_SIZE, S.MISSION_CHAMPION_LOCK, 0, S.CHAMPION_LOCKED_MISSIONS),
+                (self._quest_unlock_table(), QUEST_UNLOCK_SIZE, S.QUEST_CHAMPION_LOCK, S.QUEST_CHAMPION_SHIFT,
+                 S.CHAMPION_LOCKED_QUESTS)):
+            for row, bits in rows.items():
+                addr = table + 16 + row * row_size + offset
+                now = self.g.read(addr, 1)
+                if now is None or now[0] & 0xF << shift not in (0, bits << shift):
+                    raise HookError("Champion locks not recognised")
+                want = now[0] & ~(0xF << shift) | (bits << shift if locked else 0)
+                if want != now[0]:
+                    writes.append((addr, bytes([want])))
+        for addr, value in writes:
+            self._write(addr, value)
+        return len(writes)
 
     def set_challenge_locks(self, unlocks: dict[int, tuple[int, ...]] | None) -> list[int]:
         """Rewrite challenge rows of the unlock table: each record in unlocks requires exactly those records (up to

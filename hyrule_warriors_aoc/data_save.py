@@ -664,10 +664,26 @@ VANILLA_STORY_UNLOCK = {
     28: '1b000000000000000000',  # The Future of Hyrule
 }
 
+# Champion locks: once Calamity Strikes is cleared, the game closes every mission and quest whose row carries the bit of a
+# Champion who isn't playable while their rescue is open and not cleared (Mipha, Daruk: Water and Fire; Revali, Urbosa: Air
+# and Lightning) [read from the world map's code and confirmed on Eden and Ryujinx, 2026-12-27]. Bits: 1 Mipha, 2 Daruk, 4 Revali,
+# 8 Urbosa. Missions: low four bits of byte +0x21 of the unlock row; quests: u16 at +0x22 of their row, bits 2-5.
+MISSION_CHAMPION_LOCK, QUEST_CHAMPION_LOCK, QUEST_CHAMPION_SHIFT = 0x21, 0x22, 2
+CHAMPION_LOCKED_MISSIONS = {  # record: bits
+    100: 8, 117: 4, 118: 1, 119: 8, 120: 1, 121: 2, 122: 4, 132: 1, 133: 2, 134: 4, 135: 8, 137: 2,
+    141: 1, 142: 2, 143: 4, 144: 8, 161: 1, 172: 5, 173: 1, 175: 15, 176: 2, 177: 2, 179: 1, 181: 9,
+    183: 4, 184: 8, 207: 1, 208: 2, 209: 4, 210: 8, 213: 1, 214: 2, 215: 4, 216: 8, 233: 1, 234: 1,
+    236: 1, 237: 2, 238: 2, 240: 2, 241: 4, 242: 4, 244: 4, 245: 8, 246: 8, 247: 8,
+}
+CHAMPION_LOCKED_QUESTS = {  # quest state id: bits
+    **{i: bit for first, last, bit in ((55, 66, 1), (67, 78, 2), (79, 90, 4), (91, 102, 8)) for i in range(first, last + 1)},
+    351: 1, 352: 2, 353: 4, 354: 8, 455: 1, 457: 2, 459: 4, 461: 8, 469: 1, 470: 2, 471: 4, 472: 8,
+}
+
 # Challenge rows of the same table, vanilla bytes +4..+0x17: five prerequisite records (story missions and other
 # challenges), a zero u16, then up to three quests that must be done (quest state index; read from data: Trial of the
 # Ancients needs The Trial of Monsters/Stones/the Mighty Foe, Terrako's Training needs Terrako's Return).
-# Bytes from +0x18 (EX ids, region bits) are left alone.
+# Bytes from +0x18 (EX ids, Champion locks) are left alone here.
 CHALLENGE_UNLOCK_SIZE = 20
 VANILLA_CHALLENGE_UNLOCK = {
     30: '0000000000000000000000000000000000000000',  # Meditative Training

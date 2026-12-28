@@ -233,8 +233,8 @@ closed. With it, the game shows exactly the runes the client gives. Start the cl
   (the rest of that mission's bosses still change).
 - `keep_lab_guardian` (on by default): the Guardian in Road to the Ancient Lab stays a Guardian when enemies change.
   Off: it can become any other elite.
-- `max_heroes` (6-21, all heroes by default): how many heroes the seed has. Link and the four Champions are always in it
-  (the game needs them for some missions), the rest are picked at random; the others leave the seed entirely (unlock
+- `max_heroes` (6-21, all heroes by default): how many heroes the seed has. Link and the four Champions are always in it,
+  the rest are picked at random; the others leave the seed entirely (unlock
   items, upgrades, level checks, weapons and weapon checks, their training challenges, their Royal Ancient Lab nodes, and
   the quests behind those). An older YAML with 4 or 5 counts as 6. The
   Expansion Pass story missions stay. A story mission that forces a left-out hero plays as `story_party` says for a hero you don't have (`vanilla` plays as
@@ -269,8 +269,8 @@ These settings are for Eden and Ryujinx only. The PC port ignores them and sets 
 
 Story missions start with your own heroes in their party (`story_party: free`); a hero you don't have yet is never
 forced in. With `story_party: borrowed` missions keep their own forced heroes, and any you
-don't have are lent to you for that mission only (while the map cursor is on it and during the battle). Calamity Strikes needs Mipha, Daruk, Revali and Urbosa (the game traps any Champion you don't have after
-it). Only challenges that restrict the party in the base game (for example "Daruk's Training") need the matching hero.
+don't have are lent to you for that mission only (while the map cursor is on it and during the battle). Nothing closes after Calamity
+Strikes: the client switches off the game's rule that locks missions and quests until you have their Champion. Only challenges that restrict the party in the base game (for example "Daruk's Training") need the matching hero.
 
 `mission_order` can shuffle which mission sits in each story slot. `side_missions_per_unlock` makes each
 later slot also require completed challenges and quests (slot N needs N x that many).

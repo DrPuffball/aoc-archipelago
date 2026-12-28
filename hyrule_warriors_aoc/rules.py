@@ -6,7 +6,7 @@ from BaseClasses import LocationProgressType, ItemClassification
 from worlds.generic.Rules import add_item_rule, set_rule
 
 from .data import BOSS_CHALLENGES, FINAL_MISSION, ITEM_RUNES, MISSION_BY_NAME, MISSION_RUNES, ROD_CHALLENGES, RUNE_CHALLENGES, WEAPON_BY_NAME
-from .data_challenges import (CALAMITY, CHALLENGE_BY_NAME, CHAMPIONS, GAME_LEVEL, challenge_gate,
+from .data_challenges import (CHALLENGE_BY_NAME, GAME_LEVEL, challenge_gate,
                               vanilla_prerequisites)
 from .data_chests import CHEST_RUNES, DLC_CHESTS, SHARED_CHESTS, chest_location
 from .data_koroks import BALLOON_LINK, KOROK_BALLOONS, KOROK_RUNES, korok_location
@@ -197,8 +197,6 @@ def set_all_rules(world: AgeOfCalamityWorld) -> None:
                              for p in world.slot_prerequisites[slot])  # (Story Only: a DLC story mission can come before)
         required += tuple(character_item(c) for c in world.mission_party.get(mission, ()))
         required += tuple(rune_needs(world, MISSION_RUNES.get(mission, ())))  # (an objective only that rune completes)
-        if mission == CALAMITY:  # also all four Champions yours (a Champion you don't have would be trapped)
-            required += tuple(character_item(c) for c in CHAMPIONS if c in world.characters)
         party = [character_item(c) for c in world.party_needs.get(mission, ())]  # any hero it lets you pick
         side_needed = world.slot_side_required.get(slot, 0)
         if required or side_needed or party:

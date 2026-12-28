@@ -20,6 +20,22 @@ class TestFewStoryMissions(unittest.TestCase):
                 self.assertFalse(set(world.starting_unlocks) & set(world.left_out))
 
 
+class TestRunesBeforeTheGoalMission(unittest.TestCase):
+    """(random seed 120270) Vanilla runes and a low story goal: the final mission came before the one with Remote Bombs."""
+
+    def test_everything_reachable(self) -> None:
+        options = {"max_story_missions": 14, "max_challenge_missions": 30, "final_mission_goal": True, "goal_story_missions": 2,
+                   "goal_challenges": 30, "goal_quests": 10, "mission_unlocks": "story_order", "sheikah_runes": "vanilla",
+                   "mission_order": "shuffle_all", "include_dlc": True}
+        for seed in range(12):
+            with self.subTest(seed=seed):
+                multiworld = setup_multiworld(AgeOfCalamityWorld, gen_steps, seed, options)
+                chain = multiworld.worlds[1].story_chain
+                for source in ("The Battle of Hyrule Field", "Road to the Ancient Lab"):
+                    self.assertLess(chain.index(source), chain.index("The Future of Hyrule"))
+                self.assertTrue(multiworld.can_beat_game(multiworld.get_all_state()))
+
+
 class TestLocalFillerLeftOver(unittest.TestCase):
     """(random seed 36819) With filler left over, the pool kept items that were already placed and lost others."""
 
@@ -33,8 +49,8 @@ class TestLocalFillerLeftOver(unittest.TestCase):
                 self.assertEqual(len(multiworld.itempool), len(multiworld.get_unfilled_locations()))
 
 
-class TestChampionsFitBeforeCalamityStrikes(unittest.TestCase):
-    """A short story in order can reach Calamity Strikes, which needs the four Champions, after only a few checks."""
+class TestShortStoryInOrder(unittest.TestCase):
+    """A short story in order opens few checks at first (7% failed while Calamity Strikes needed the four Champions)."""
 
     def test_fill(self) -> None:
         from Fill import distribute_items_restrictive
@@ -66,7 +82,7 @@ class TestPacingLeavesItemsForSteadyClears(unittest.TestCase):
 
 
 class TestFullPacingLeavesRoom(unittest.TestCase):
-    """story_pacing 100 without limits: the Champions fit before Calamity Strikes, and local_filler finds its checks."""
+    """story_pacing 100 without limits: the early checks keep room, and local_filler finds its checks."""
 
     def check(self, options: list[dict], seeds: range) -> None:
         from Fill import distribute_items_restrictive

@@ -484,7 +484,7 @@ class Session:
             return False
         if mission in self.opened_by_clear:  # the rescues: open with Calamity Strikes' clear
             return self.played(self.opened_by_clear[mission])
-        if mission in self.opened_by_heroes:  # Calamity Strikes: all four Champions yours
+        if mission in self.opened_by_heroes:  # Calamity Strikes in seeds before 0.9.104: all four Champions
             if any(self.hero_missing(c) for c in self.opened_by_heroes[mission]):
                 return False
             if self.unlock_items and not self.calamity_unlock_item:  # 0.9.66-0.9.71 rooms: no unlock item
@@ -907,7 +907,7 @@ class Session:
         A challenge whose forced heroes haven't been received stays closed (it requires its own clear) until they
         arrive, as in logic: the game forces them in even when locked, and a locked hero plays broken (no model, one
         heart, no damage: Zelda's Training: Bows, 2026-10-27)."""
-        from ..data_challenges import CHALLENGE_BY_NAME, challenge_gate, champions_needed
+        from ..data_challenges import CHALLENGE_BY_NAME, challenge_gate
         from ..data_save import MISSION_RECORD_IDS, VANILLA_CHALLENGE_UNLOCK, VANILLA_STORY_UNLOCK
 
         story = {name: max(ids) for name, ids in MISSION_RECORD_IDS.items() if ids[0] in VANILLA_STORY_UNLOCK}
@@ -928,9 +928,6 @@ class Session:
             if not self.heroes_optional and any(c not in self.unlocked_characters
                                                  for c in CHALLENGE_BY_NAME[name].required_characters):
                 unlocks[ids[0]] = (ids[0],)  # its own clear: closed until its forced heroes are yours
-                continue
-            if self.calamity_cleared and any(self.hero_missing(c) for c in champions_needed(name)):
-                unlocks[ids[0]] = (ids[0],)  # needs a Champion who is trapped (not yours) since Calamity Strikes
                 continue
             if not all(map(self.quest_finished, self.challenge_quests.get(name, ()))):
                 unlocks[ids[0]] = (ids[0],)  # opened by its quests in the game (Trial of the Ancients, fairies)
@@ -1015,11 +1012,6 @@ class Session:
             if opened and missing and not self.heroes_optional:  # (free: your heroes go in; borrowed: lent)
                 waiting[name] = missing
         return waiting
-
-    @property
-    def calamity_cleared(self) -> bool:
-        from ..data_challenges import CALAMITY
-        return self.played(CALAMITY) or CALAMITY in self.game_done
 
     def available_missions(self) -> list[str]:
         return [m for m in self.mission_ids if (m not in self.cleared_missions or m in self.collected)

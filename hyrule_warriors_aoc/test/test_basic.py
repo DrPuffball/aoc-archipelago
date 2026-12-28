@@ -24,19 +24,14 @@ class AoCTestBase(WorldTestBase):
     def sweep(self) -> None:
         self.multiworld.state.sweep_for_advancements()
 
-    def collect_champions(self) -> None:
-        """Calamity Strikes needs Mipha, Daruk, Revali and Urbosa (those not among the starters); two missions need
-        Remote Bombs (data.MISSION_RUNES)."""
+    def collect_story_needs(self) -> None:
+        """What the story missions need besides each other: Remote Bombs for two of them (data.MISSION_RUNES)."""
         if "Remote Bombs" in self.world.item_runes:
             self.collect_by_name("Rune: Remote Bombs")
-        names = [f"Character: {c}" for c in ("Mipha", "Daruk", "Revali", "Urbosa")
-                 if c not in self.world.starting_characters]
-        if names:
-            self.collect_by_name(names)
         # A free-party story mission whose support heroes (AI allies) are all you have needs one other hero
         # (world.party_needs). Rare in the defaults: starters Daruk, Revali, Hestu and Mipha left Calamity Strikes with
         # no hero to pick (seed 14785807656972457119, 2026-12-05) - the logic was right, this helper wasn't.
-        have = set(self.world.starting_characters) | {"Mipha", "Daruk", "Revali", "Urbosa"}
+        have = set(self.world.starting_characters)
         for allowed in self.world.party_needs.values():
             if not have & set(allowed):
                 self.collect_by_name(f"Character: {allowed[0]}")
@@ -57,11 +52,11 @@ class TestDefaults(AoCTestBase):
         self.assertEqual(names, {f"Character: {c}" for c in self.world.starting_characters})
         self.assertTrue(set(self.world.starting_characters) <= set(BASE_CHARACTERS))
 
-    def test_story_needs_only_the_champions(self) -> None:
-        # Any heroes can play the story missions; Calamity Strikes alone needs the four Champions, two others Remote Bombs.
+    def test_story_needs_no_heroes(self) -> None:
+        # Any heroes can play the story missions; two need Remote Bombs, none a hero.
         self.assertTrue(self.can_reach_location(f"Clear: {self.world.mission_order[0]}"))  # first_mission's pick
         self.assertFalse(self.can_reach_location(f"Event: Cleared {self.world.mission_order[-1]}"))
-        self.collect_champions()
+        self.collect_story_needs()
         self.sweep()
         self.assertTrue(self.can_reach_location("Event: Cleared The Future of Hyrule"))
 
@@ -78,8 +73,8 @@ class TestDefaults(AoCTestBase):
         self.assertIn("Quest: Hyrule Swordfighting Academy", names)
 
     def test_finishing_requires_every_mission(self) -> None:
-        # The main story needs only the four Champions (Calamity Strikes) and Remote Bombs besides clearing every mission in order.
-        self.collect_champions()
+        # The main story needs only Remote Bombs besides clearing every mission in order.
+        self.collect_story_needs()
         self.assertBeatable(True)
 
 
@@ -212,8 +207,8 @@ class TestSideGates(AoCTestBase):
         self.assertGreater(max(required.values()), 0)
         self.assertTrue(self.world.side_counted)
         self.assertLessEqual(next(m.chapter for m in MISSIONS if m.name == self.world.mission_order[0]), 2)
-        # The main story needs only the four Champions besides clearing every mission in order.
-        self.collect_champions()
+        # The main story needs no hero besides clearing every mission in order.
+        self.collect_story_needs()
         self.assertBeatable(True)
 
 
@@ -268,7 +263,7 @@ class TestGoals(AoCTestBase):
     def test_goal_needs_side_missions(self) -> None:
         self.assertEqual(self.world.goal_side_required, 5)
         self.assertTrue(self.world.side_counted)
-        self.collect_champions()
+        self.collect_story_needs()
         self.assertBeatable(True)
 
 
@@ -347,11 +342,11 @@ class TestPacing(AoCTestBase):
         for loc in self.multiworld.get_locations(self.player):
             if loc.address is not None and loc.item and loc.name in stages and stages[loc.name] <= 20:
                 per_stage[stages[loc.name]] = per_stage.get(stages[loc.name], 0) + 1
-        # (stage 20 may stay empty: with Calamity Strikes behind the four Champions, the fill keeps power items off it)
+        # (stage 20 may stay empty)
         self.assertGreaterEqual(len(per_stage), 19)
         # the last stage only has the final clear before the goal (what it opens comes after winning)
         early = [per_stage[st] for st in range(1, 20)]
-        self.assertLessEqual(max(early) - min(early), 10)  # (the Champions must come before Calamity Strikes)
+        self.assertLessEqual(max(early) - min(early), 10)
 
 
 class TestUpgradesComplete(AoCTestBase):
@@ -492,35 +487,31 @@ class TestChallengeGoalKeepsPostStoryOpen(AoCTestBase):
 
 
 class TestCalamityRescues(AoCTestBase):
-    """Since 0.9.72 Calamity Strikes and the rescues are shuffled with unlock items like any mission; Calamity
-    Strikes still needs all four Champions (a Champion you don't have would be trapped after it)."""
+    """Calamity Strikes and the rescues open with their unlock items like any mission, and nothing closes after it for
+    want of a Champion (user, 2026-12-27: the client takes that lock out of the game)."""
     options = {"mission_unlocks": "items", "side_content": ["Challenges"], "side_unlocks": "game_rules"}
 
-    def test_calamity_strikes_needs_the_champions(self) -> None:
+    def test_calamity_strikes_needs_no_champion(self) -> None:
         names = {i.name for i in self.multiworld.itempool} | {i.name for i in self.multiworld.precollected_items[self.player]}
         for name in ("Calamity Strikes", "Water and Fire", "Air and Lightning"):
             self.assertIn(f"Unlock: {name}", names)
         missing = [f"Character: {c}" for c in ("Mipha", "Daruk", "Revali", "Urbosa") if c not in self.world.starting_characters]
         if missing:
             self.collect_all_but(missing)
-            self.assertFalse(self.can_reach_location("Clear: Calamity Strikes"))
-        self.collect_all_but([])
         self.assertTrue(self.can_reach_location("Clear: Calamity Strikes"))
 
-    def test_client_opens_calamity_strikes_with_its_unlock_and_the_champions(self) -> None:
+    def test_client_opens_calamity_strikes_with_its_unlock_alone(self) -> None:
         import json
         from ..client.session import Session
         session = Session(json.loads(json.dumps(self.world.fill_slot_data())))
         others = [c for c in session.all_characters if c not in ("Mipha", "Daruk", "Revali", "Urbosa")]
         session.unlocked_characters = set(others)
         session.mission_unlocks.add("Calamity Strikes")
-        self.assertNotIn("Calamity Strikes", session.available_missions())
-        session.unlocked_characters |= {"Mipha", "Daruk", "Revali", "Urbosa"}
         self.assertIn("Calamity Strikes", session.available_missions())
         session.cleared_missions.add("Calamity Strikes")
         self.assertNotIn("Water and Fire", session.available_missions())  # needs its own unlock now
 
-    def test_trapped_champion_challenges_close_after_calamity_strikes(self) -> None:
+    def test_no_challenge_closes_after_calamity_strikes(self) -> None:
         import json
         from ..client.session import Session
         from ..data_save import MISSION_RECORD_IDS
@@ -529,7 +520,7 @@ class TestCalamityRescues(AoCTestBase):
         record = MISSION_RECORD_IDS["Escorting the Injured"][0]
         self.assertNotEqual(session.challenge_unlocks()[record], (record,))
         session.cleared_missions.add("Calamity Strikes")
-        self.assertEqual(session.challenge_unlocks()[record], (record,))  # Mipha (its AI ally) isn't yours
+        self.assertNotEqual(session.challenge_unlocks()[record], (record,))  # Mipha (its AI ally) isn't yours
 
 
 
