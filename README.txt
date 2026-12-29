@@ -58,7 +58,8 @@ separate project and an early test version; what it needs, how to build it and w
 With this randomizer: install Archipelago and this apworld as above (steps 1 and 2; steps 3 to 6 are for emulators), start the
 port, and type the room address, your slot name and the password in the window that opens. The client connects, sets up this
 seed's save and starts the game. Each seed and slot has its own save there. The game mod is built into the port; the client
-tells you when the port was built with a different one. Frame rate is set in the port's Graphics menu. Report problems with
+tells you when the port was built with a different one. From 0.1.2 on the port updates itself and this apworld: it asks at start, or
+choose Help > Check for Updates in the game's window. Frame rate is set in the port's Graphics menu. Report problems with
 the port itself at https://github.com/DrPuffball/aoc-pc-port/issues.
 
 MAKING YOUR OPTIONS

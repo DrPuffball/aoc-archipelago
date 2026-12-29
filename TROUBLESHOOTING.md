@@ -51,8 +51,10 @@ game's frame timing alone. These settings are for Eden and Ryujinx; the PC port 
 frame rate in its Graphics menu.
 
 **"This PC port was built with a different Archipelago game mod than this client has".**
-The PC port has the game mod built in. Get the newest PC port builder from https://github.com/DrPuffball/aoc-pc-port/releases and run it
-again with the same game files and install folder; your saves and settings stay. Eden and Ryujinx never show this: the client
+The PC port has the game mod built in. In the game's window choose **Help > Check for Updates**: it updates the port and the Age of
+Calamity world together. A port without that entry (0.1.0 or 0.1.1): get the newest builder from
+https://github.com/DrPuffball/aoc-pc-port/releases and run it once with the same game files and the same install folder. Your saves
+and settings stay. Eden and Ryujinx never show this: the client
 installs the mod there itself.
 
 **A rod or apples are missing from my item palette.**

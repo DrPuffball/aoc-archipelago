@@ -18,7 +18,7 @@ opens heroes, missions, challenges and quests as your seed says.
 |---|---|
 | **Eden** emulator (0.2.1) | Recommended; new features are tested here first |
 | **Ryujinx** emulator (1.3.3) | Works |
-| **[Age of Calamity PC Port](https://github.com/DrPuffball/aoc-pc-port)** | No emulator needed. A separate project and an early test version |
+| **[Age of Calamity PC Port](https://github.com/DrPuffball/aoc-pc-port)** | No emulator needed; updates itself and this world. A separate project and an early test version |
 
 You need your own legally dumped copy of the game. No game files, keys, firmware or emulators are provided or linked here.
 

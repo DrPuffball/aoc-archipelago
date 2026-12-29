@@ -45,6 +45,12 @@ project and an early test version: an app builds it on your PC from your own gam
 2. Start the port. In the window that opens, type the room's address, your slot name and the password. The client connects,
    sets up this seed's save and starts the game.
 
+**Updates:** from version 0.1.2 on, the port looks for a newer port and a newer Age of Calamity world when it starts, and installs
+them when you say yes. **Help > Check for Updates** in the game's window asks at any time. For a new Archipelago world, close the
+Archipelago windows when the updater asks; in the middle of a game with friends you can also wait until it is over. Ports 0.1.0 and
+0.1.1 have no updater: run the [newest builder](https://github.com/DrPuffball/aoc-pc-port/releases) once with the same game files and the same
+install folder. More in the port's [setup guide](https://github.com/DrPuffball/aoc-pc-port/blob/main/SETUP_GUIDE.md#8-updates).
+
 What is different from an emulator: each seed and slot has its own save, so there is nothing to switch and `/sync_saves` isn't
 needed. The game mod is built into the port, and the client tells you when it was built with a different one. Frame rate is set
 in the port's **Graphics** menu, not with `/fps`. Problems with the port itself go to

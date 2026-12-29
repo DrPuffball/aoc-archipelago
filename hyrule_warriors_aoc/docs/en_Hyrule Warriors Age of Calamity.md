@@ -26,6 +26,7 @@ only one emulator at a time.
 
 **PC port:** the game can also be played without an emulator on the [PC port](https://github.com/DrPuffball/aoc-pc-port) (a separate
 project, early test version). Start the port and connect in the window it opens; it sets up this seed's save by itself.
+**Help > Check for Updates** in its window updates the port and this world.
 
 ## Where is the options page?
 
