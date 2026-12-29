@@ -7,6 +7,8 @@
 - Your own legally dumped copy of the game, updated to v1.4.1, in **Eden** (recommended) or **Ryujinx** on Windows
 - Ryujinx: Options > Settings > System > **Memory Manager Mode: Software**. Eden: **CPU accuracy Unsafe** (faster) or Auto.
   The client reads and writes the game's memory through these.
+- Or the [PC port](https://github.com/DrPuffball/aoc-pc-port) instead of an emulator (early test version, with its own setup guide). Then
+  skip step 2, start the port and connect in the window it opens.
 
 ## 1. Make your YAML
 Install the apworld (double-click it, or put it in `custom_worlds`). Open the Options Creator in the Archipelago
@@ -46,7 +48,7 @@ Universal Tracker works with this world without your YAML.
 
 ## Troubleshooting
 - **Game not detected:** load a save (not just the title screen). Ryujinx: Memory Manager Mode "Software". Eden: CPU
-  accuracy Auto. The game must be v1.4.1. Close any other Age of Calamity client window and any second emulator.
+  accuracy Unsafe or Auto. The game must be v1.4.1. Close any other Age of Calamity client window and any second emulator.
 - **No save found:** start the game once in your emulator; with a portable or moved Ryujinx or Eden use **Pick emulator folder…** (Options tab) or `/emulator_folder`.
 - **Something went wrong:** quit without saving, or restore your save backup.
 - **Version warning on connect:** the seed was made with an older apworld. New client features work with it; options

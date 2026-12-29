@@ -19,7 +19,8 @@ dumped copy of the game (RomFS + ExeFS).
 
 ## 1. Getting at the game's memory
 
-The client never patches the game. It reads and writes the emulator's process memory (Windows, `ReadProcessMemory`
+The client itself never patches the game's code; the "AoC Archipelago" game mod does (`client/rune_mod.ips`, an exefs patch the
+client installs into the emulator). The client reads and writes the emulator's process memory (Windows, `ReadProcessMemory`
 / `WriteProcessMemory`), so everything here is about finding guest (Switch) addresses inside the emulator process.
 
 The game's main module is called "the module" below. All module-relative addresses assume the module's guest
@@ -49,6 +50,12 @@ address in Ryujinx, `MODULE_BASE = 0x8504000`.
   off. Ryujinx: `games/01002b00111a2000/dlc.json`.
 - Saves: Ryujinx `bis/user/save/<id>/0/svdt` (`/1` is a working copy); Eden
   `nand/user/save/0000000000000000/<user id>/01002B00111A2000/svdt`.
+
+### The PC port
+The [PC port](https://github.com/DrPuffball/aoc-pc-port) runs the same game code recompiled for the PC, so the same module offsets apply; its
+game heap starts at `0x1_0000_0000`. How it works is in its own REVERSE_ENGINEERING.md. The game mod is built into it: a stamp at
+module `+0x277B400` ("AOCMOD1", a code of the mod, the addresses the port patches its own way) tells the client whether the two
+match (`rune_mod.port_mod_current`; zeros there = a port from before the stamp). [confirmed]
 
 ---
 

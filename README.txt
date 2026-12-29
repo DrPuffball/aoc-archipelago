@@ -1,10 +1,9 @@
 HYRULE WARRIORS: AGE OF CALAMITY - ARCHIPELAGO RANDOMIZER
 =========================================================
 
-Going forward, development focuses on the Eden emulator: new features are built and tested on Eden first. The new Royal Ancient Lab features in 0.9.81 have been tested on Eden only.
-
 An Archipelago (https://archipelago.gg) multiworld randomizer for Hyrule Warriors: Age of Calamity, played on
-the Ryujinx or Eden emulator on Windows. A live client runs beside the game and does everything automatically: it sends
+the Eden or Ryujinx emulator on Windows, or on the PC port (see THE PC PORT below). New features are built and tested on
+Eden first. A live client runs beside the game and does everything automatically: it sends
 your checks, gives you the items your friends find, locks and unlocks heroes, missions, challenges and quests, and
 shows short notices over the game window.
 
@@ -12,6 +11,9 @@ DOWNLOAD THE APWORLD (latest version):
   https://github.com/DrPuffball/aoc-archipelago/releases/latest/download/hyrule_warriors_aoc.apworld
 
 Latest version, ready to install (double-click it). All versions and notes: https://github.com/DrPuffball/aoc-archipelago/releases.
+
+PC PORT (plays the game without an emulator, early test version):
+  https://github.com/DrPuffball/aoc-pc-port
 
 Testing release. The game is huge and there is a lot of ground to cover. Please report anything odd (see
 REPORTING PROBLEMS below).
@@ -22,7 +24,7 @@ WHAT YOU NEED
 - Computer: Windows (the client reads and writes the emulator's memory; Linux/macOS are not supported)
 - Emulator: Eden (tested 0.2.1; recommended, actively updated and faster) or Ryujinx (tested 1.3.3), set up with your own keys and firmware dumped from your
   own Switch. The client detects which one you use; open only one at a time. No emulator, keys, firmware or game
-  files are provided or linked here.
+  files are provided or linked here. Or, instead of an emulator, the PC port (see THE PC PORT below).
 - Game: Your own legally dumped Hyrule Warriors: Age of Calamity (Switch, title ID 01002B00111A2000) updated to v1.4.1. The Expansion Pass (both waves) is used by default; without it, set include_dlc: false. This project contains no game files.
 - Archipelago: 0.6.7 or newer (download: https://github.com/ArchipelagoMW/Archipelago/releases/latest)
 - This world: hyrule_warriors_aoc.apworld (direct download: https://github.com/DrPuffball/aoc-archipelago/releases/latest/download/hyrule_warriors_aoc.apworld)
@@ -44,6 +46,20 @@ INSTALLATION (ONCE)
    the game's Add-Ons list, and remove any other 60 FPS cheat or mod for the game.
 6. Start the game once in your emulator so a save exists (if you never played: New Game, wait for the first
    cutscene, close the game).
+
+THE PC PORT (INSTEAD OF AN EMULATOR)
+------------------------------------
+
+https://github.com/DrPuffball/aoc-pc-port
+
+An app that turns your own copy of the game (v1.4.1) into a native PC program, with your own game files and keys. It is a
+separate project and an early test version; what it needs, how to build it and what is known to work is in its own guide.
+
+With this randomizer: install Archipelago and this apworld as above (steps 1 and 2; steps 3 to 6 are for emulators), start the
+port, and type the room address, your slot name and the password in the window that opens. The client connects, sets up this
+seed's save and starts the game. Each seed and slot has its own save there. The game mod is built into the port; the client
+tells you when the port was built with a different one. Frame rate is set in the port's Graphics menu. Report problems with
+the port itself at https://github.com/DrPuffball/aoc-pc-port/issues.
 
 MAKING YOUR OPTIONS
 -------------------
@@ -77,7 +93,7 @@ this apworld installed too. The defaults are the tested setup; the options most 
 - sheikah_runes: shuffled (default; all four runes, Remote Bombs included, are items) | start_with_all | vanilla.
 - frame_rate (experimental): off (default, the game's own 30) | fps_60 | fps_120 | unlimited. Above 30 the game
   stays at real speed however many frames your PC manages (unlimited goes up to 240). Change it any time in the
-  client's Options tab or with /fps. Eden and Ryujinx only: a native PC build of the game sets its own frame rate.
+  client's Options tab or with /fps. Eden and Ryujinx only: the PC port sets its own frame rate.
 - death_link: share deaths with the other players. A received death defeats your hero at once (the game's normal
   defeat menu, Restart Battle works).
 
@@ -120,8 +136,8 @@ The client window's Options tab has a button or switch for every command, groupe
 display, your progress, saves, troubleshooting); hover one to see what it does. The Tracker tab shows mission cards with progress bars (found / in logic /
 out of logic), an item grid of what you have, and each mission's Korok seeds and treasure chests drawn where they are. Typed commands work too: /todo (goal
 progress, what to play), /inventory, /gathered, /check_hook, /deliver, /saves, /sync_saves, /emulator_folder, /export_mod,
-/starter_save, /goal_banner, /deathlink (on/off any time), /popups, /notice_speaker, /map_rewards, /dialogue,
-/research, /fps (frame-rate mode), /accept_save. Full details: SETUP_GUIDE.md.
+/starter_save, /goal_banner, /deathlink (on/off any time), /popups, /notice_speaker, /map_rewards, /dialogue, /enemies,
+/no_dlc, /research, /fps (frame-rate mode), /fps_cutscenes (pause menu), /accept_save. Full details: SETUP_GUIDE.md.
 
 Save safety: if the first read after connecting shows many clears the server has never seen, or would finish your
 goal at once (another seed's save in the slot), the client holds them back. Type /accept_save only if the save really
@@ -178,7 +194,7 @@ HOW THE RANDOMIZER WORKS
 KNOWN LIMITATIONS
 -----------------
 
-- Windows only, game v1.4.1 only. Ryujinx needs Memory Manager Mode Software; Eden needs CPU accuracy Unsafe or Auto. Both are
+- Windows only, game v1.4.1 only. The PC port is an early test version, tried on one PC. Ryujinx needs Memory Manager Mode Software; Eden needs CPU accuracy Unsafe or Auto. Both are
   tested in full play (Eden 0.2.1: a whole session of missions, quests, items, DLC and save switching).
 - Shuffled runes, rods, instant DeathLink and the higher frame rates need the game mod (the client installs it).
 - Frame rates above 30 are experimental: cutscenes and the world map stay at 30, and the pause menu does
@@ -187,8 +203,8 @@ KNOWN LIMITATIONS
 - A rod or apple found mid-mission shows in your item palette from the next mission on.
 - The Expansion Pass is on by default (include_dlc): the Guardian of Remembrance missions are story missions, EX
   challenges and quests hold checks, and Purah & Robbie, Sooga and the Battle-Tested Guardian are items. EX Alerts
-  stay playable but never hold checks (except Forgotten Temple). Without the DLC in your emulator, the client
-  takes the DLC out of the goal and sends its checks, so the seed stays winnable; or set include_dlc: false.
+  stay playable but never hold checks (except Forgotten Temple). Without the DLC, set include_dlc: false. If a
+  seed includes it anyway, the client warns you; type /no_dlc to take the DLC out of the goal and send its checks.
 - Post-story missions started before the story ends are untested: report any that won't load or behave oddly.
 - The world map has twice got stuck in its "new icons appear" sequence (under investigation): returning to the title
   screen usually helps; save often.

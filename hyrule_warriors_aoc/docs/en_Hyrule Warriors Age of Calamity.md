@@ -24,6 +24,9 @@ replaced by `/starter_save` (it's kept as "unclaimed"). `/saves` lists which sav
 emulator, close it, and type `/sync_saves`; the client then keeps both copies the same whenever no game runs. Open
 only one emulator at a time.
 
+**PC port:** the game can also be played without an emulator on the [PC port](https://github.com/DrPuffball/aoc-pc-port) (a separate
+project, early test version). Start the port and connect in the window it opens; it sets up this seed's save by itself.
+
 ## Where is the options page?
 
 The [player options page for this game](../player-options) contains all the options you need to configure and export a
@@ -263,7 +266,7 @@ speed whatever your PC draws, by choosing how many of the game's 1/60 s steps ea
 you get depends on your PC and emulator settings (resolution scale and GPU accuracy cost the most).
 In the client, the Options tab or `/fps 60`, `/fps 120`, `/fps unlimited`, `/fps off` or `/fps seed` change it for your game;
 `/fps` shows it. Remove other 60 FPS cheats for the game: they fight the client.
-These settings are for Eden and Ryujinx only. The PC port ignores them and sets its own frame rate in its Graphics menu.
+These settings are for Eden and Ryujinx only. The [PC port](https://github.com/DrPuffball/aoc-pc-port) ignores them and sets its own frame rate in its Graphics menu.
 
 ## Rules of the story
 
@@ -279,5 +282,5 @@ later slot also require completed challenges and quests (slot N needs N x that m
 
 - EX Alerts stay playable but never hold checks (except Forgotten Temple): the game gives each one a monster when it
   appears, which the client can't set yet.
-- Windows only; Ryujinx (Memory Manager Mode Software) or Eden (CPU accuracy Unsafe or Auto; recommended); both tested in full play.
+- Windows only; the PC port (early test version), Ryujinx (Memory Manager Mode Software) or Eden (CPU accuracy Unsafe or Auto; recommended); both emulators tested in full play.
 - Universal Tracker works with this world without your YAML.

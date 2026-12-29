@@ -8,6 +8,10 @@
    updates the "AoC Archipelago" game mod in Eden and Ryujinx.
 3. Start the game in Ryujinx or Eden and pick **Continue**.
 
+On the [PC port](https://github.com/DrPuffball/aoc-pc-port), start the port instead and connect in the window it opens: it starts the
+client and sets up the save. Problems with building or running the port:
+[its own troubleshooting guide](https://github.com/DrPuffball/aoc-pc-port/blob/main/TROUBLESHOOTING.md).
+
 The game only reads its save when it boots, so the client can only switch saves while the game is closed.
 
 ## Common problems
@@ -43,8 +47,13 @@ the game > Manage Mods). When the game starts, the client log says "Archipelago 
 `/fps` (or the client's Options tab) and change it there or with `/fps 60`, `/fps unlimited` and so on. Remove any
 other 60 FPS cheat or mod for the game. In Eden keep "Fast CPU time" off (it makes the game run fast). Cutscenes and the
 world map always stay at 30; the pause menu does too unless switched on in the Options tab. `/fps off` leaves the
-game's frame timing alone. These settings are for Eden and Ryujinx; a native PC build of the game ignores them and uses
-its own frame-rate setting.
+game's frame timing alone. These settings are for Eden and Ryujinx; the PC port ignores them; set its
+frame rate in its Graphics menu.
+
+**"This PC port was built with a different Archipelago game mod than this client has".**
+The PC port has the game mod built in. Get the newest PC port builder from https://github.com/DrPuffball/aoc-pc-port/releases and run it
+again with the same game files and install folder; your saves and settings stay. Eden and Ryujinx never show this: the client
+installs the mod there itself.
 
 **A rod or apples are missing from my item palette.**
 With `rod_items` (or `apple_items`) each one appears once you have its item, from the next mission you start: one
@@ -109,6 +118,6 @@ replaces).
 
 ## Reporting a problem
 
-Open an issue on GitHub with what happened and what you expected, your YAML, and the client log (Archipelago `logs`
+Open an issue at https://github.com/DrPuffball/aoc-archipelago/issues with what happened and what you expected, your YAML, and the client log (Archipelago `logs`
 folder, newest `Launcher_*.txt`). Testers can type `/research on` in the client and attach
 `%USERPROFILE%\AoC_Archipelago\research\findings.jsonl` too.
