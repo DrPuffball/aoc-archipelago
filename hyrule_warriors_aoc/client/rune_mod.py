@@ -51,6 +51,67 @@ def patch_bytes() -> bytes:
     return data
 
 
+# The PC port has the game mod built in, so it can fall behind the client's. The port keeps a stamp in the game's memory
+# (native_port/recomp/fps_patch.py stamp_mod; both sides must compute the same code): magic, 16 bytes code of the mod it
+# was built with, u32 count and the addresses the port patches its own way (mod records there are left out of the port,
+# so a change in them alone needs no rebuild).
+PORT_STAMP, PORT_STAMP_MAGIC = 0x277B400, b"AOCMOD1\0"
+# Ports from before the stamp (builder 0.1.0 and 0.1.1): built with the mod of 0.9.102-0.9.104, these addresses left out.
+PORT_FIRST_CODE = bytes.fromhex("b9c70093d9c55567bf06bb6a0aeb86d2")
+PORT_FIRST_SITES = (
+    0xa19c0, 0x11f3c8, 0x11fc40, 0x14c950, 0x1903d0, 0x190a00, 0x1a6074, 0x6d6968, 0x6db004, 0x6e7c94,
+    0x6f3af8, 0x747954, 0x7479c8, 0x7644e0, 0x869a64, 0x86a268, 0x86a2f0, 0x86a360, 0x86a384, 0x86a3a8,
+    0x86a3cc, 0x86a3ec, 0x86c7f4, 0x86cfa8, 0x86f504, 0x8708ec, 0x878644, 0x88794c, 0x88b38c, 0x8a0c40,
+    0x8a0ce4, 0x8c3c40, 0x8c81a0, 0xaaed78, 0xac078c, 0xae72f0, 0xae8d70, 0xe90798, 0xe90998, 0xe90d08,
+    0xfa8334,
+)
+
+
+def port_mod_code(patch: bytes, sites) -> bytes:
+    """What of a game mod goes into the PC port, as 16 bytes (native_port/recomp/fps_patch.py mod_code)."""
+    import hashlib
+    import struct
+    sites, pos, code = set(sites), 5, []
+    while patch[pos:pos + 4] != b"EEOF" and pos < len(patch):
+        at = int.from_bytes(patch[pos:pos + 4], "big") - 0x100
+        size = int.from_bytes(patch[pos + 4:pos + 6], "big")
+        pos += 6
+        if size:
+            data = patch[pos:pos + size]
+            pos += size
+        else:  # (run-length record)
+            data = patch[pos + 2:pos + 3] * int.from_bytes(patch[pos:pos + 2], "big")
+            pos += 3
+        if not any(a in sites for a in range(at & ~3, at + len(data), 4)):
+            code += [(at + i, b) for i, b in enumerate(data)]
+    h = hashlib.sha256()
+    for at, b in sorted(code):
+        h.update(struct.pack("<IB", at, b))
+    return h.digest()[:16]
+
+
+def port_mod_current(read) -> bool | None:
+    """The running PC port was built with this client's game mod: True / False, None when it can't be told.
+    read(module offset, size) reads the game's memory."""
+    import struct
+    head = read(PORT_STAMP, 28)
+    if not head or len(head) != 28:
+        return None
+    if head[:8] == PORT_STAMP_MAGIC:
+        built, count = head[8:24], struct.unpack_from("<I", head, 24)[0]
+        if count > 700:  # (more than fits there: not a stamp)
+            return None
+        raw = read(PORT_STAMP + 28, 4 * count) if count else b""
+        if raw is None or len(raw) != 4 * count:
+            return None
+        sites = struct.unpack(f"<{count}I", raw)
+    elif not any(head):
+        built, sites = PORT_FIRST_CODE, PORT_FIRST_SITES
+    else:
+        return None  # (a stamp of a later kind)
+    return port_mod_code(patch_bytes(), sites) == built
+
+
 def mod_folders(name: str = MOD_NAME) -> list[str]:
     """exefs folders the patch goes into: every Eden user folder and every Ryujinx data folder found."""
     out = [os.path.join(eden_directory(root, "load"), AOC_TITLE, name, "exefs") for root in eden_data_roots()]

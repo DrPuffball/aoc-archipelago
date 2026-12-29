@@ -32,13 +32,13 @@ from .data import (
     RUNES,
     WEAPONS,
 )
-from .data_challenges import (BEAST_BATTLES, CALAMITY, CHALLENGE_BY_NAME, CHALLENGE_QUEST_PREREQS, CHALLENGES, CHAMPIONS,
+from .data_challenges import (BEAST_BATTLES, CALAMITY, CHALLENGE_BY_NAME, CHALLENGE_QUEST_PREREQS, CHALLENGES,
                               DLC_STORY_MISSIONS)
 from .data_quests import QUEST_BY_NAME, QUESTS, UNUSED_QUESTS
 from .data_quest_unlocks import GAME_QUEST_PREREQS
-from .data_lab import (FUTURE_OF_HYRULE, LAB_ITEM_COPIES, LAB_MISSION_CONDITION, LAB_NODES, LAB_WEAPON_CONDITION,
+from .data_lab import (FUTURE_OF_HYRULE, LAB_ATTACK, LAB_ITEM_COPIES, LAB_MISSION_CONDITION, LAB_NODES, LAB_WEAPON_CONDITION,
                        LAB_WEAPON_ITEMS)
-from .data_rewards import (MASTER_CHEF_ITEM, MASTER_CHEF_QUEST, ROYAL_GIFTS, RESEARCH_REWARDS, ALL_GROUPS, SPLIT_INTO, DYE_SHOP_QUEST, FEATURE_CHALLENGES, OPEN_SERVICE_QUESTS, REWARD_GROUPS, canonical,
+from .data_rewards import (EX_ABILITY_QUESTS, ability_hero, MASTER_CHEF_ITEM, MASTER_CHEF_QUEST, ROYAL_GIFTS, RESEARCH_REWARDS, ALL_GROUPS, SPLIT_INTO, DYE_SHOP_QUEST, FEATURE_CHALLENGES, OPEN_SERVICE_QUESTS, REWARD_GROUPS, canonical,
                            reward_quest_count)
 from .data_chests import DLC_CHESTS, chest_location
 from . import data_progress as progress
@@ -49,7 +49,7 @@ from .options import (
 )
 
 CHAINED_MISSIONS = ("Calamity Strikes", "Water and Fire", "Air and Lightning")  # never the first mission
-WORLD_VERSION = "0.9.104"  # (in slot data; keep equal to archipelago.json: test_logic_match checks it)
+WORLD_VERSION = "0.9.105"  # (in slot data; keep equal to archipelago.json: test_logic_match checks it)
 
 # side_unlocks random: side content open from the start (at least this many challenges and quests each, when there
 # are that many) and how many more open after each completion.
@@ -242,9 +242,9 @@ class AgeOfCalamityWorld(World):
                                                           ("Chests", options.chest_checks)) if on}
         dlc = bool(options.include_dlc)
         self.characters = list(ALL_CHARACTERS if dlc else BASE_CHARACTERS)
-        # max_heroes (user, 2026-12-03): Link, the four Champions (2026-12-27; most heroes' missions the game ties to one
-        # are theirs) and random heroes up to the cap; the rest leave the seed (their items, upgrades,
-        # level checks, weapons, and the challenges / quests that need them).
+        # max_heroes (user, 2026-12-03): Link and random heroes up to the cap; the rest leave the seed (their items, upgrades,
+        # level checks, weapons, and the challenges / quests that need them). A Champion can be left out: the client keeps the
+        # game from closing missions for want of one (2026-12-27).
         self.game_mode = options.game_mode.value
         if options.goal_hope_of_all_hyrule and self.game_mode == GameMode.option_challenges_only:
             # (Challenges Only keeps every map quest closed, so the map can never reach 100%.)
@@ -255,9 +255,7 @@ class AgeOfCalamityWorld(World):
             # (user, 2026-12-03: the 100% map needs every challenge, some only left-out heroes can play: keep them all)
             logging.warning("%s: goal_hope_of_all_hyrule needs every hero: max_heroes %d ignored.", self.player_name, cap)
         elif cap < len(self.characters):
-            always = ("Link", *CHAMPIONS)
-            others = [c for c in self.characters if c not in always]
-            keep = {*always, *self.random.sample(others, cap - len(always))}
+            keep = {"Link", *self.random.sample([c for c in self.characters if c != "Link"], cap - 1)}
             self.characters = [c for c in self.characters if c in keep]
         if ut and "all_characters" in ut:
             self.characters = list(ut["all_characters"])
@@ -575,6 +573,14 @@ class AgeOfCalamityWorld(World):
                 for part in parts:  # (a quest open from the start, like the dye shop, needs no item)
                     if not set(ALL_GROUPS[part].known) <= start_done:
                         self.reward_copies[part] = reward_quest_count(ALL_GROUPS[part])
+        if self.excluded_heroes:  # (max_heroes, 2026-12-28) what only a left-out hero can use isn't in the seed either
+            gone = set(self.excluded_heroes)
+            of_gone = {f"Weapon: {w.name}" for w in WEAPONS if w.character in gone}
+            self.forced_items = [i for i in self.forced_items if i not in of_gone]  # (lab weapons, royal gifts)
+            self.lab_items = {i: n for i, n in self.lab_items.items() if i not in LAB_ATTACK or LAB_ATTACK[i][1] not in gone}
+            for quest in EX_ABILITY_QUESTS:
+                if ability_hero(quest) in gone:
+                    self.reward_copies[f"EX Ability ({quest[3:]})"] = 0
         if self.reward_copies.get(MASTER_CHEF_ITEM):  # 0.9.87: the trade pays nothing, the item gives the rupees
             self.emptied_quests.append(MASTER_CHEF_QUEST)
         self.group_copies = {**self.reward_copies, **extra}

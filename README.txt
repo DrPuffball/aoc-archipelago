@@ -160,7 +160,7 @@ HOW THE RANDOMIZER WORKS
   own enemy types are only used with include_dlc and when your game has the DLC. keep_final_boss (on by default)
   keeps Calamity Ganon as the final boss, keep_lab_guardian (on by default) keeps the Guardian in Road to the Ancient
   Lab. With enemies shuffled or randomized, enemy defeat checks and monster-part material checks are left out.
-- max_heroes (6-21, all by default): Link, the four Champions and random heroes up to the number; the rest leave the seed.
+- max_heroes (4-21, all by default): Link and random heroes up to the number; the rest leave the seed.
   goal_all_heroes counts only the seed's heroes; goal_hope_of_all_hyrule keeps every hero (the cap is ignored).
 - Rune requirements: Remote Bombs are needed to finish Revali, the Rito Warrior; Urbosa, the Gerudo Chief; and When
   Courage Fails: logic makes sure the bombs are reachable before it expects these clears. Some challenges, Royal Ancient Lab nodes, Korok seeds (14 of 134)

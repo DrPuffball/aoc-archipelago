@@ -329,6 +329,14 @@ EX_ABILITY_QUESTS = {
     "EX Master Kohga's Lightning Training": 480, "EX Trial of Kema Kosassa": 481, "EX Relic Lessons": 482,
     "EX Violent Obsessions": 483,
 }
+def ability_hero(quest: str) -> str | None:
+    """Whose ability an EX ability quest teaches: its flag number is the combo category (the quest texts name the same hero;
+    category 6, "EX Awkward Allies", has none known)."""
+    from .data_save import UPGRADE_CATEGORY_HERO  # (data_save imports this module)
+    number = EX_ABILITY_QUESTS[quest]
+    return UPGRADE_CATEGORY_HERO.get(number - (463 if number < 466 else 461))
+
+
 RESEARCH_REWARDS: dict[str, tuple[int, int | None]] = {  # quest -> (material index, outfit id)
     "A Rumor about Skull Lake": (50, 19), "Cold Desert Nights": (50, 20), "Search Party for Parts": (149, None),
     "Gathering the Facts": (149, None), "The Eye That Sees Far": (149, None), "Let's Dance": (149, None),

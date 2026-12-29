@@ -342,6 +342,7 @@ state id).
 | 2 | enhanced ability | profile `+0x121 + category` | [confirmed] |
 | 3 / 4 | hearts / special gauge | profile `+0xAFC + hero` / `+0xB19 + hero` | [confirmed] |
 | 15 | weapon capacity | profile `+0x7A6` += value (20 over all eight quests; the lab adds 10 and 20) | [confirmed] |
+| 52 | EX ability (21 Expansion Pass quests) | profile `+0x185 + n`, n = quest id - 463 (ids 463-465) or - 461 (466 on); n is the combo category, so it names the hero (quest texts agree: 13 Sidon, 21 Terrako...; n = 6, "EX Awkward Allies", unknown) | flags [confirmed], hero [read from the texts] |
 | 16 | shops | follow the quest state (+ flags `0x319..0x323` [read]) | [confirmed] |
 | 17 | stables | quest state + flag pair (e.g. `0x5BB` on, `0x72E` off) [read] | partly |
 | 18 / 19 | regional discounts | counters = number of the type's quests handed in: flags `0x5DA/0x5DB/0x5DC/0x5DE` type 18 (Rebuilding Akkala Bridge raised all four 3 -> 4), `0x5D9/0x5DD` type 19 (Great Bridge Repairs, What Bad Weather?, The Lazy Guards, The Marita Exchange) | [confirmed for 18; 19 by the same rule] |

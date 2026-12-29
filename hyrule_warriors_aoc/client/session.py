@@ -508,6 +508,8 @@ class Session:
         if slot in self.mission_slots and not skip:
             return self.played(self.mission_slots[slot])
         if skip:
+            if slot in self.mission_slots and self.played(self.mission_slots[slot]):  # (the goal mission, done early)
+                return True
             i = self.story_chain.index(slot)
             return not i or self._prerequisite_cleared(self.story_chain[i - 1])
         return self.played(slot) or slot in self.game_done

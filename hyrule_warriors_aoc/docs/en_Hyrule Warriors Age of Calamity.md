@@ -233,10 +233,10 @@ closed. With it, the game shows exactly the runes the client gives. Start the cl
   (the rest of that mission's bosses still change).
 - `keep_lab_guardian` (on by default): the Guardian in Road to the Ancient Lab stays a Guardian when enemies change.
   Off: it can become any other elite.
-- `max_heroes` (6-21, all heroes by default): how many heroes the seed has. Link and the four Champions are always in it,
+- `max_heroes` (4-21, all heroes by default): how many heroes the seed has. Link is always in it,
   the rest are picked at random; the others leave the seed entirely (unlock
   items, upgrades, level checks, weapons and weapon checks, their training challenges, their Royal Ancient Lab nodes, and
-  the quests behind those). An older YAML with 4 or 5 counts as 6. The
+  the quests behind those). For a short run, use it with `max_story_missions`, `max_challenge_missions` and `max_map_quests`. The
   Expansion Pass story missions stay. A story mission that forces a left-out hero plays as `story_party` says for a hero you don't have (`vanilla` plays as
   `free` here). `goal_hope_of_all_hyrule` needs every hero, so with it `max_heroes` is ignored. The every-hero goal
   counts only the seed's heroes.

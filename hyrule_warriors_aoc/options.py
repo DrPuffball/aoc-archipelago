@@ -691,9 +691,8 @@ class IncludeDLC(DefaultOnToggle):
 
 class MaxHeroes(Range):
     """
-    How many heroes the seed has. Link and the four Champions (Mipha, Daruk, Revali, Urbosa) are always in it; the
-    rest are picked at random. The others are left out entirely: their unlock
-    items, upgrades, level checks, weapons and weapon checks, and the challenges that need them (such as a hero's own
+    How many heroes the seed has. Link is always in it; the rest are picked at random. The others are left out
+    entirely: their unlock items, upgrades, abilities, level checks, weapons and weapon checks, and the challenges that need them (such as a hero's own
     training) and the quests behind those. The Expansion Pass story
     missions stay (they are a story chain). A story mission that forces a left-out hero plays as story_party says for a
     hero you don't have (Free swaps in one of yours, Borrowed lends them for that mission); story_party Vanilla plays
@@ -702,20 +701,17 @@ class MaxHeroes(Range):
     """
 
     display_name = "Max Heroes"
-    range_start = 6
+    range_start = 4  # (user, 2026-12-28: short runs with few heroes; 6 with the Champions only in 0.9.103 and 0.9.104)
     range_end = 21
     default = 21
-
-    def __init__(self, value: int):
-        # (4 and 5 were allowed until 2026-12-27: an older YAML gets 6, not an error that stops the whole multiworld)
-        super().__init__(self.range_start if value in (4, 5) else value)
 
 
 class StartingCharacterCount(Range):
     """
     How many heroes you start with, picked at random from starting_character_pool.
 
-    With story_party: Free, four is enough for anything; the rest arrive as items.
+    With story_party: Free, four is enough for anything; the rest arrive as items. With a low max_heroes, start with
+    fewer (1 or 2) if you still want heroes to find.
     """
 
     display_name = "Starting Character Count"

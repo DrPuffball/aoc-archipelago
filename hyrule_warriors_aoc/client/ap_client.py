@@ -62,8 +62,12 @@ TITLE_HINT_SECONDS = 120  # the game is up but unreadable this long: from "pick 
 
 
 HOST_LABELS = {"Native": "the PC port"}
-NATIVE_MOD_HELP = ("the PC port builds the game mod in when it is built: rebuild the port (build_port.py) after a "
-                   "client update")
+NATIVE_MOD_HELP = ("the PC port has the game mod built in: in the game's window choose Help > Check for Updates (a port "
+                   "without that entry: get the newest PC port builder and run it with the same install folder)")
+NATIVE_MOD_OLD = ("This PC port was built with a different Archipelago game mod than this client has, so some Archipelago "
+                  "features may not work right. To fix it, choose Help > Check for Updates in the game's window. A port "
+                  "without that entry: get the newest PC port builder and run it again with the same game files and "
+                  "install folder. Your saves and settings stay.")
 
 
 NATIVE_FPS_NOTE = ("Frame rate: the PC port sets its own (its Graphics menu > Frame Rate). /fps and /fps_cutscenes are for "
@@ -949,6 +953,7 @@ class AoCContext(CommonContext):
                         " (the PC port sets its own frame rate)." if self.on_native_port()
                         else ", and the frame rate follows /fps."))
                     self.live.hold_rune_mission(False)  # an older client may have held Road open: put its clear back
+                    self._check_port_mod()
                 if changed := self.live.set_mod_runes(self.session.mod_rune_flags()):
                     probe_logger.info("Sheikah Slate (mod): %s", ", ".join(changed))
                 if self.live.xp_hook_active() and self.live.set_xp_multiplier(xp := self.session.xp_multiplier()):
@@ -1718,6 +1723,21 @@ class AoCContext(CommonContext):
     def on_native_port(self) -> bool:
         """The connected game is the PC port: the FPS options (/fps, /fps_cutscenes, frame_rate) don't apply there."""
         return getattr(getattr(self, "live", None), "host", None) == "Native"
+
+    def _check_port_mod(self) -> None:
+        """Once per game start: tell the player when the PC port was built with another game mod than this client's."""
+        if not self.on_native_port():
+            return
+        from .live_hook import MODULE_BASE
+        from .rune_mod import port_mod_current
+        try:
+            current = port_mod_current(lambda at, size: self.live.g.read(MODULE_BASE + at, size))
+        except Exception as e:  # (only a hint: it must never stop the client)
+            logger.debug("PC port game mod check: %s", e)
+            return
+        if current is False:
+            logger.warning(NATIVE_MOD_OLD)
+            self.overlay.show("This PC port needs a rebuild for this Archipelago version: see the client window")
 
     def _frame_rate_tick(self) -> None:
         """Frame rate (client/framerate.py): the pacer thread runs while the game is connected; warn once about other
