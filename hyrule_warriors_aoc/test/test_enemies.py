@@ -148,8 +148,50 @@ class ExpansionPassTests(unittest.TestCase):
                 self.assertEqual(ctx.enemies_dlc(), want)
 
 
+class TypeLimitTests(unittest.TestCase):
+    """0.9.106: a mission with too many unit types never finishes loading unless the game has the bigger texture memory."""
+
+    def loaded(self, record, data=None):
+        words = struct.unpack(f"<{E.ROWS * 2}I", data or bytes(E.TABLE_SIZE))
+        out = set()
+        for rows in (MISSION_ROWS, ALLY_ROWS):
+            for row, unit, cls in rows.get(record, ()):
+                if words[2 * row] or words[2 * row + 1]:
+                    unit, cls = words[2 * row] >> 16, words[2 * row + 1]
+                out |= E._row_types(unit, cls)
+        return out
+
+    def test_every_mission_stays_near_the_limit(self) -> None:
+        over = 0
+        for record in sorted(set(MISSION_ROWS) | set(ALLY_ROWS)):
+            limit = max(E.MAX_TYPES, len(self.loaded(record)))
+            for mode in ("shuffled", "randomized"):
+                for k in range(4):
+                    n = len(self.loaded(record, E.table(record, mode, f"s{k}", mode, dlc=bool(k % 2), mixed=k > 1)))
+                    self.assertLessEqual(n, limit + 2, (record, mode, k))
+                    over += n > limit
+        self.assertLess(over, 40)
+
+    def test_small_missions_and_big_memory_keep_every_random_type(self) -> None:
+        changed = 0
+        for record in MISSION_ROWS:
+            free, held = (E.table(record, "randomized", "s", "randomized", max_types=n) for n in (E.NO_LIMIT, E.MAX_TYPES))
+            if len(self.loaded(record, free)) <= E.MAX_TYPES:
+                self.assertEqual(free, held, record)
+            else:
+                changed += 1
+        self.assertGreater(changed, 10)
+        self.assertGreater(len(self.loaded(27, E.table(27, "randomized", "s", "randomized", max_types=E.NO_LIMIT))), 45)
+
+    def test_shuffled_keeps_its_one_mapping(self) -> None:
+        for record in MISSION_ROWS:
+            for k in range(3):
+                self.assertEqual(E.table(record, "shuffled", f"s{k}", "shuffled"),
+                                 E.table(record, "shuffled", f"s{k}", "shuffled", max_types=E.NO_LIMIT), record)
+
+
 class EnemyClientTests(unittest.TestCase):
-    def make(self, mode_pref=None, slot_value=0, selection=(26, 2), hook=True):
+    def make(self, mode_pref=None, slot_value=0, selection=(26, 2), hook=True, big=False):
         from ..client.ap_client import AoCContext
         ctx = AoCContext.__new__(AoCContext)
         ctx.enemies_pref = mode_pref
@@ -157,7 +199,7 @@ class EnemyClientTests(unittest.TestCase):
         ctx.room_seed, ctx.seed_name, ctx.slot = "room", "seed", 1
         ctx._enemies_written, ctx._enemies_at, ctx._enemies_dlc = None, 0.0, True
         written = []
-        ctx.live = SimpleNamespace(enemy_hook_active=lambda: hook, map_selection=lambda: selection,
+        ctx.live = SimpleNamespace(enemy_hook_active=lambda: hook, big_texture_memory=lambda: big, map_selection=lambda: selection,
                                    enemy_table=lambda n: written[-1] if written else bytes(n),
                                    write_enemy_table=lambda data: written.append(data) or True)
         return ctx, written
@@ -188,6 +230,14 @@ class EnemyClientTests(unittest.TestCase):
         ctx._enemies_at = 0.0
         ctx._enemies_tick()
         self.assertEqual(len(written), 1)
+
+    def test_type_limit_follows_the_texture_memory(self) -> None:
+        for big, limit in ((False, E.MAX_TYPES), (True, E.NO_LIMIT)):
+            ctx, written = self.make(slot_value=2, selection=(27, 2), big=big)
+            ctx.session.ally_randomizer = 2
+            ctx._enemies_tick()
+            self.assertEqual(written, [E.table(27, "randomized", "room:1", "randomized", max_types=limit)])
+        self.assertNotEqual(E.table(27, "randomized", "room:1", "randomized"), written[0])
 
     def test_vanilla_clears_and_no_hook_does_nothing(self) -> None:
         ctx, written = self.make(mode_pref="vanilla")

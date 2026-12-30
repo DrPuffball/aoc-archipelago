@@ -1735,6 +1735,23 @@ class LiveGame:
         from .rune_mod import DEATHLINK_HOOK, DEATHLINK_HOOK_CODE
         return self.g.read(MODULE_BASE + DEATHLINK_HOOK, 4) == DEATHLINK_HOOK_CODE
 
+    def loading_waits(self) -> tuple[int, int] | None:
+        """(times a texture waited for upload memory, textures given up) since the game started; None without the game
+        mod's loading fix (rune_mod.EMULATOR_PATCH_FILE; the PC port has its own)."""
+        from .rune_mod import LOAD_HOOK, LOAD_HOOK_VANILLA, LOAD_WAITS
+        code = self.g.read(MODULE_BASE + LOAD_HOOK, 4)
+        if self.host == "Native" or not code or code == LOAD_HOOK_VANILLA:
+            return None
+        raw = self.g.read(MODULE_BASE + LOAD_WAITS, 8)
+        return struct.unpack("<II", raw) if raw and len(raw) == 8 else None
+
+    def big_texture_memory(self) -> bool:
+        """The game runs with the bigger texture memory (rune_mod.EMULATOR_PATCH_FILE; it needs an emulator memory layout above
+        4 GB), so a mission can load every unit type the randomizers pick; without it see enemies.MAX_TYPES."""
+        from .rune_mod import TEXTURE_HEAP, TEXTURE_HEAP_VANILLA
+        size = self.g.u64(MODULE_BASE + TEXTURE_HEAP)
+        return bool(size and size > TEXTURE_HEAP_VANILLA)
+
     def xp_hook_active(self) -> bool:
         """The game mod's XP multiplier hook (0.9.95, rune_mod.XP_*) is in the running game."""
         from .rune_mod import XP_HOOK, XP_HOOK_CODE

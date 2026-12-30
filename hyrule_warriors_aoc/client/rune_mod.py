@@ -29,6 +29,14 @@ BUILD_ID = "E5F275B5D0889899E55DE1A164EEF060D547B0A8"  # v1.4.1 main NSO
 MOD_NAME = "AoC Archipelago"
 OLD_MOD_NAMES = ("AoC Archipelago Runes",)
 PATCH_FILE = "rune_mod.ips"
+# Emulators only (2026-12-30): missions that never leave the loading screen. The PC port has its own fix for the same places and
+# builds rune_mod.ips in by itself, so these records are a file of their own (make_rune_patch.py, "Emulator-only part").
+EMULATOR_PATCH_FILE = "emulator_mod.ips"
+# Its counters in the game's memory (0 at boot): times a texture waited for upload memory, textures given up for good.
+LOAD_HOOK, LOAD_WAITS = 0x17D2AF8, 0x277BFC0
+# Size (u64) of the game heap that holds all textures; the emulator part makes it 1 GB bigger when there is room.
+TEXTURE_HEAP, TEXTURE_HEAP_VANILLA = 0x2B63550, 0x72204008
+LOAD_HOOK_VANILLA = bytes.fromhex("00013fd6")  # blr x8
 # A patched instruction to recognise the patch in memory: text 0xF83D8 "mov w0, #111" (vanilla "mov w0, #6").
 CHECK_OFFSET, CHECK_PATCHED, CHECK_VANILLA = 0xF83D8, bytes.fromhex("e00d8052"), bytes.fromhex("c0008052")
 # DeathLink hook (0.9.91, tools/selftest/make_rune_patch.py): the battle flow update (text 0x863120) branches to a hook
@@ -49,6 +57,14 @@ def patch_bytes() -> bytes:
     if not data or not data.startswith(b"IPS32"):
         raise OSError("rune mod patch missing from the apworld")
     return data
+
+
+def emulator_patch_bytes() -> bytes:
+    """What goes into an emulator's mod folder: the game mod plus the emulator-only records, as one patch."""
+    extra = pkgutil.get_data(__package__, EMULATOR_PATCH_FILE)
+    if not extra or not extra.startswith(b"IPS32") or not extra.endswith(b"EEOF"):
+        raise OSError("emulator mod patch missing from the apworld")
+    return patch_bytes()[:-4] + extra[5:]
 
 
 # The PC port has the game mod built in, so it can fall behind the client's. The port keeps a stamp in the game's memory
@@ -175,7 +191,7 @@ def export(dest: str) -> str:
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, BUILD_ID + ".ips")
     with open(path, "wb") as f:
-        f.write(patch_bytes())
+        f.write(emulator_patch_bytes())
     with open(os.path.join(dest, "HOW TO INSTALL.txt"), "w", encoding="utf-8") as f:
         f.write(EXPORT_HELP.format(build=BUILD_ID))
     return path
@@ -197,7 +213,7 @@ def remove_old() -> list[str]:
 
 def install(folders: list[str] | None = None) -> list[str]:
     """Write the patch where it is missing or outdated. Returns the files written. Call only with no emulator running."""
-    data = patch_bytes()
+    data = emulator_patch_bytes()
     written = []
     for folder in mod_folders() if folders is None else folders:
         path = os.path.join(folder, BUILD_ID + ".ips")

@@ -19,7 +19,7 @@ dumped copy of the game (RomFS + ExeFS).
 
 ## 1. Getting at the game's memory
 
-The client itself never patches the game's code; the "AoC Archipelago" game mod does (`client/rune_mod.ips`, an exefs patch the
+The client itself never patches the game's code; the "AoC Archipelago" game mod does (`client/rune_mod.ips` plus `client/emulator_mod.ips`, an exefs patch the
 client installs into the emulator). The client reads and writes the emulator's process memory (Windows, `ReadProcessMemory`
 / `WriteProcessMemory`), so everything here is about finding guest (Switch) addresses inside the emulator process.
 
@@ -986,6 +986,32 @@ published, since it holds local paths). This file is its curated summary.
   0x1B42894... The client recognises the DeathLink hook by its branch word (rune_mod.DEATHLINK_HOOK_CODE).
 - Seen working on Ryujinx after the move: boots to the map, map scene / tab / redraw, frame pacing (25 FPS there,
   real speed 60 ticks/s, pings 59-60), instant DeathLink (defeat menu).
+
+### Missions that never finish loading [Eden 2026-12-30]
+- **Texture memory.** All textures and render targets come from one pool of 0x5E600000 bytes (flags 0xA2; size set at text 0x8AF328),
+  inside game heap 9 (0x72204008 bytes, text 0x8AD9A8; heap table main+0x2B63490: 15 pointers, sizes at +0x78). The other two big
+  pools (0xD700000 at 0x8AF318, 0x6500000 at 0x8AF35C) hold buffers. When a texture cannot be made, asset creation (0xFF090C, type
+  0xAFBEC60C = G1T) returns 0, nobody asks again, and the level waits for it forever: the loading bar stops just before the end and the
+  screen keeps reacting.
+- Each kind of unit brings its textures. The normal game never loads more than 32 types in a mission (All Hyrule, United: 27). With
+  randomized enemies and allies it was up to 89. Measured in All Hyrule, United with 60 types: two textures missing, never loads (2 of 3
+  seeds). With 512 MB more in that pool the same seed loads in 26 s. Bigger general heaps (8 and 10) or buffer pools don't help.
+- Fix 1, emulators: `client/emulator_mod.ips` adds 1 GB to the pool and to heap 9 when the game's total memory (u64 main+0x277C0E0) is
+  4400 MB or more. Eden gives 3220 MB with 4 GB DRAM and 4850 MB with 6 GB. With 4 GB only about 60 MB are free, and asking for
+  more than there is makes the game quit at start.
+- Fix 2, everywhere: `client/enemies.py` MAX_TYPES limits the types per mission unless heap 9 is bigger than normal (u64 main+0x2B63550).
+- Measured on Eden 0.2.1 with 4 GB DRAM: with the limit of 28 types, All Hyrule, United loads with 96 MB less in the pool and not with
+  192 MB less; the unrandomized mission doesn't load with 192 MB less either. With the limit at 40 types it still loads.
+- **Upload memory** (found on the PC port 2026-12-22). Creating a texture or buffer also takes a temporary upload buffer from a 48 MB heap
+  (size at text 0x8AF578): `blr` of the heap's allocate function (vtable +0x30; x0 heap, x1 size, x2 tag) at 0x17D2AF8, 0x17CAFE8 and
+  0x17CD104. When it is full for a moment the texture is dropped in the same way. A cave now waits 1 ms (svc SleepThread) and asks
+  again, up to 4000 times. Counters: main+0x277BFC0 waits, +0x277BFC4 given up. Never seen full on Eden; with every 64th request
+  refused on purpose the mission froze without the cave and loaded with it.
+- The loader's work queues (+0x178 load, +0x180 unload) are filled by "ticket = counter++, then ring[ticket] = asset" at 327 inlined
+  places; the only reader (0xFEEE60) can see the counter before the slot is written. It now sleeps 50 us after it saw new work
+  (0xFEF028, 0xFEF394).
+- `emulator_mod.ips` is separate from `rune_mod.ips` on purpose: the PC port builds `rune_mod.ips` in and has its own memory handling. The
+  client installs both as one patch (rune_mod.emulator_patch_bytes). Both come from tools/selftest/make_rune_patch.py.
 
 ### Performance: where the frame time goes [Eden, Revali's mission, unlimited FPS, 2026-11-20]
 - Eden tops out at ~46-50 FPS in missions on the dev PC whatever the GPU settings (4x/0.75x, Accurate/Normal),

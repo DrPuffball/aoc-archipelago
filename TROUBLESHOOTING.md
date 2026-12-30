@@ -62,7 +62,7 @@ With `rod_items` (or `apple_items`) each one appears once you have its item, fro
 found mid-mission shows after that mission.
 
 **The client says it can't find or read the game.**
-Load your save (the title screen isn't enough). Ryujinx: Options > Settings > System > Memory Manager Mode
+Load your save (the title screen isn't enough). Ryujinx: Options > Settings > CPU > Memory Manager Mode
 **Software**. Eden: CPU accuracy **Unsafe** or **Auto** (not Accurate or Paranoid). The game must be v1.4.1. Open only one emulator at a time.
 
 **"Several emulators are open".**
@@ -93,6 +93,16 @@ save you, and leaving or restarting the mission ends it. Close the emulator with
 **Switching between Ryujinx and Eden.**
 Start the game once in the other emulator, close it, and type `/sync_saves`. After that the client keeps both copies
 of your seed's save the same whenever no game is running.
+
+**A mission never finishes loading: the bar stops just before the end (All Hyrule, United and other big missions).**
+Fixed in 0.9.106. It came from `randomized` enemies or allies: too many kinds of units for the game's memory. Update the apworld,
+close the emulator, open the client and wait 10 seconds: it updates the game mod by itself. Then start the game again. Your seed and
+save stay as they are. If it still happens, please report it with the client's log and say which mission it is.
+
+**Big missions repeat the same enemy types, or the client says that they reuse some.**
+With `randomized` enemies or allies and the emulator's normal 4 GB, big missions use fewer kinds of units so that they can load. For
+every random type, close the game and set Eden: Emulation > Configure > System > Memory Layout: **8GB DRAM**, or Ryujinx: Options >
+Settings > System > DRAM Size: **8GiB**. Not with 16 GB or less in your PC (SETUP_GUIDE, "Emulator settings").
 
 **Enemies or allies look the same as in the normal game.**
 Type `/enemies`: it shows what the seed uses (enemy_randomizer and ally_randomizer are fixed by the YAML). If it says

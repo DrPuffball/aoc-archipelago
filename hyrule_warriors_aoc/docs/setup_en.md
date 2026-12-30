@@ -5,8 +5,11 @@
 - [Archipelago](https://github.com/ArchipelagoMW/Archipelago/releases/latest) 0.6.7 or newer
 - `hyrule_warriors_aoc.apworld`, installed into Archipelago
 - Your own legally dumped copy of the game, updated to v1.4.1, in **Eden** (recommended) or **Ryujinx** on Windows
-- Ryujinx: Options > Settings > System > **Memory Manager Mode: Software**. Eden: **CPU accuracy Unsafe** (faster) or Auto.
-  The client reads and writes the game's memory through these.
+- Eden: Emulation > Configure > CPU > **Accuracy: Unsafe** (faster) or Auto. Ryujinx: Options > Settings > CPU >
+  **Memory Manager Mode: Software**. The client reads and writes the game's memory through these.
+- Optional, for seeds with `randomized` enemies or allies, on a PC with more than 16 GB: give the game 8 GB so that big missions can
+  use every random enemy type. Eden: Emulation > Configure > System > **Memory Layout: 8GB DRAM**. Ryujinx: Options > Settings > System >
+  **DRAM Size: 8GiB**. Without it, big missions reuse some types so that they can load.
 - Or the [PC port](https://github.com/DrPuffball/aoc-pc-port) instead of an emulator (early test version, with its own setup guide). Then
   skip step 2, start the port and connect in the window it opens.
 

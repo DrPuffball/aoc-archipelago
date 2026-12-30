@@ -37,9 +37,16 @@ INSTALLATION (ONCE)
    (https://github.com/DrPuffball/aoc-archipelago/releases/latest/download/hyrule_warriors_aoc.apworld)
    and double-click it (or copy it into Archipelago's custom_worlds folder,
    usually C:\ProgramData\Archipelago\custom_worlds). Restart the Archipelago Launcher.
-3. Emulator setting. Ryujinx: Options > Settings > System > Memory Manager Mode: Software, then save (the client
-   can't read the game without it). Eden: CPU accuracy Unsafe (about 10% faster in battle) or Auto; not
-   Accurate or Paranoid.
+3. Emulator settings (change them while no game is running).
+   Eden, Emulation > Configure:
+     CPU > Accuracy: Unsafe (about 10% faster in battle) or Auto. Not Accurate or Paranoid: the client can't read the
+     game with those.
+   Ryujinx, Options > Settings:
+     CPU > Memory Manager Mode: Software. The client can't read the game without it.
+   Only for seeds with enemy_randomizer or ally_randomizer on randomized, if you want every random enemy type in the big
+   missions, and only with more than 16 GB of memory in your PC:
+     Eden: System > Memory Layout: 8GB DRAM. Ryujinx: System > DRAM Size: 8GiB.
+     Without it the client lets big missions reuse some enemy types so that they can load.
 4. Make sure the game is updated to v1.4.1 in your emulator.
 5. Nothing to install in the emulator: the client puts the "AoC Archipelago" game mod into Eden and Ryujinx by
    itself whenever no emulator is running (start the client before the game) and keeps it up to date. Leave it on in

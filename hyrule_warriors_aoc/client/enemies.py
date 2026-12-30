@@ -166,35 +166,98 @@ SAME_TYPE_KEY = {(record, row): min(rows) for record, groups in SAME_TYPE_ROWS.i
                  for rows in groups.values() for row in rows}
 
 
+# Every type of unit a mission uses is loaded at its start, with its textures, into one fixed block of memory. The normal game
+# needs 28 types or fewer in almost every mission (32 at most); with both sides randomized it came to 50-89, the block was full
+# and the loading bar stopped at its end for good (All Hyrule, United, a player's report 2026-12-30). So a mission gets at most
+# this many types, unless the game mod could make the block bigger (live_hook.big_texture_memory).
+MAX_TYPES = 28
+NO_LIMIT = 999
+
+
+def _row_types(unit: int, cls: int) -> set[str]:
+    """The types a unit-table row loads: its leader's and its escorts'."""
+    return {POOL[u][0] if u in POOL else f"unit {u}" for u in (unit, SQUAD_MEMBER.get(cls)) if u}
+
+
+def _fit(changes: list[tuple], loaded: set[str], limit: int, seed: str, dlc: bool, mixed: bool):
+    """The rows to write, (row, old unit, new unit, new class), with at most `limit` types in the mission where possible: rows
+    keep their random type in a seeded order until the limit is reached; the rest reuse a type of their own group that is
+    loaded already. A mission under the limit keeps every row."""
+    if len(loaded.union(*(_row_types(c[4], c[6]) for c in changes))) <= limit:
+        for _side, row, _key, unit, new, _cls, cls_new in changes:
+            yield row, unit, new, cls_new
+        return
+    rng = random.Random(f"{seed}:types")
+    pool = types(dlc, mixed)
+    order = changes[:]
+    rng.shuffle(order)
+    used = set(loaded)
+    same: dict[tuple, str] = {}  # rows that must all become one type (SAME_TYPE_ROWS)
+    seen: set[str] = set()
+    for _side, _row, _key, unit, *_rest in changes:  # every group needs a type to reuse: the first row of each comes first
+        if unit in POOL and (tier := group(POOL[unit][1], mixed)) not in seen:
+            seen.add(tier)
+            first = next(c for c in order if c[3] in POOL and group(POOL[c[3]][1], mixed) == tier)
+            order.remove(first)
+            order.insert(0, first)
+    for side, row, key, unit, new, cls, cls_new in order:
+        wanted, name = POOL[new][0], same.get((side, key))
+        if name is None:
+            name = wanted
+            if wanted not in used and len(used) >= limit:
+                name = rng.choice(sorted(used & set(pool.get(group(POOL[unit][1], mixed), {}))) or [wanted])
+            same[(side, key)] = name
+        if name != wanted:
+            new = unit if name == POOL[unit][0] else _variant(name, POOL_TIER[name], POOL[unit][2], dlc, mixed)
+        used.add(name)
+        member = SQUAD_MEMBER.get(cls_new)
+        one_type = member in POOL and POOL[member][1] == POOL[new][1] == POOL[unit][1] == "regular"  # (a regular squad stays one type: its leader's)
+        if member in POOL and (cls_new != cls or (one_type and name != wanted)):
+            escort = POOL[member][0]
+            if one_type:
+                escort = name
+            elif escort not in used and len(used) >= limit:
+                escort = rng.choice(sorted(used & set(pool["regular"])) or [escort])
+            cls_new = new_class(cls, escort, dlc)
+        used |= _row_types(new, cls_new)
+        yield row, unit, new, cls_new
+
+
 def table(record: int, mode: str, seed: str, ally_mode: str = "vanilla", keep_final_boss: bool = True,
-          keep_lab_guardian: bool = True, dlc: bool = True, mixed: bool = False) -> bytes:
+          keep_lab_guardian: bool = True, dlc: bool = True, mixed: bool = False, max_types: int = MAX_TYPES) -> bytes:
     """The 960-byte table for mission `record`: enemies by `mode`, allies by `ally_mode` (all zeros = no change).
     keep_final_boss: Calamity Ganon's rows in The Future of Hyrule stay as they are. keep_lab_guardian: the same for
     the Guardian in Road to the Ancient Lab. dlc: the seed includes the Expansion Pass and the game has it; without it
-    no Expansion Pass-only unit is ever chosen. mixed: mix_enemy_tiers (elites and bosses change into each other)."""
+    no Expansion Pass-only unit is ever chosen. mixed: mix_enemy_tiers (elites and bosses change into each other).
+    max_types: how many types of units the mission may load (a mission that has more in the normal game keeps its number)."""
     words = [0] * (ROWS * 2)
+    changes: list[tuple] = []  # (side, row, type row, old unit, new unit, old class, new class) of every row that changes
+    loaded: set[str] = set()  # the types the mission needs anyway: rows that stay as they are, and their escorts
     for side, side_mode, rows in (("enemy", mode, MISSION_ROWS), ("ally", ally_mode, ALLY_ROWS)):
-        if side_mode not in ("shuffled", "randomized"):
+        if side_mode not in ("shuffled", "randomized") or (side == "ally" and record in KEEP_ALLY_RECORDS):
+            for _row, unit, cls in rows.get(record, ()):
+                loaded |= _row_types(unit, cls)
             continue
         side_seed = seed if side == "enemy" else f"{seed}:allies"
         mapping = type_map(seed, side, dlc, mixed) if side_mode == "shuffled" else None
-        if side == "ally" and record in KEEP_ALLY_RECORDS:
-            continue
         for row, unit, cls in rows.get(record, ()):
-            if side == "enemy" and row in KEEP_ENEMY_ROWS.get(record, ()):
-                continue
-            if keep_final_boss and record == FINAL_MISSION_RECORD and POOL[unit][0] == FINAL_BOSS:
-                continue
-            if keep_lab_guardian and side == "enemy" and record == LAB_MISSION_RECORD and POOL[unit][0] == LAB_GUARDIAN:
-                continue
             ko_goal = side == "enemy" and record in KO_GOALS
-            if side == "enemy" and POOL[unit][1] == "regular" and (ko_goal or row in DEFEAT_ALL_ROWS.get(record, ())):
+            if (side == "enemy" and row in KEEP_ENEMY_ROWS.get(record, ())
+                    or keep_final_boss and record == FINAL_MISSION_RECORD and POOL[unit][0] == FINAL_BOSS
+                    or keep_lab_guardian and side == "enemy" and record == LAB_MISSION_RECORD and POOL[unit][0] == LAB_GUARDIAN
+                    or side == "enemy" and POOL[unit][1] == "regular" and (ko_goal or row in DEFEAT_ALL_ROWS.get(record, ()))):
+                loaded |= _row_types(unit, cls)
                 continue
             type_row = SAME_TYPE_KEY.get((record, row), row) if side == "enemy" else row
             new = new_unit(unit, side_mode, side_seed, record, type_row, mapping, dlc, mixed)
             cls_new = cls if ko_goal else new_class(
                 cls, escort_type(cls, unit, new, side_mode, side_seed, record, row, mapping, dlc, mixed), dlc)
             if new != unit or cls_new != cls:
-                words[2 * row] = (unit & 0xFFFF) | (new << 16)
-                words[2 * row + 1] = cls_new
+                changes.append((side, row, type_row, unit, new, cls, cls_new))
+            else:
+                loaded |= _row_types(unit, cls)
+    vanilla = set().union(*(_row_types(unit, cls) for rows in (MISSION_ROWS, ALLY_ROWS) for _row, unit, cls in rows.get(record, ())))
+    for row, unit, new, cls_new in _fit(changes, loaded, max(max_types, len(vanilla)), f"{seed}:{record}", dlc, mixed):
+        words[2 * row] = (unit & 0xFFFF) | (new << 16)
+        words[2 * row + 1] = cls_new
     return struct.pack(f"<{ROWS * 2}I", *words)

@@ -220,7 +220,8 @@ closed. With it, the game shows exactly the runes the client gives. Start the cl
   Moldugas) and bosses (the Blights, Ganon, Astor, Sooga, Kohga and the other story characters you fight).
   `shuffled`: every enemy type becomes another type of its tier, the same in every mission (all Bokoblins become, say,
   Lizalfos). `randomized`: every single enemy gets its own random type from its tier. Strong and weak copies of a
-  type stay strong or weak, and an enemy's escort troops change with it (a regular squad stays one type). Needs the
+  type stay strong or weak, and an enemy's escort troops change with it (a regular squad stays one type). Big missions
+  reuse some types so that they can load, unless the emulator gives the game 8 GB of memory (setup guide). Needs the
   game mod the client installs. The setting is fixed for the seed (`/enemies` only shows it). Missions that count
   enemies stay possible: where you must reach a number of KOs or defeat every enemy of one regular type, those enemies
   stay as they are, while elites and bosses still change (all the ones of one goal into the same type). The challenge-only

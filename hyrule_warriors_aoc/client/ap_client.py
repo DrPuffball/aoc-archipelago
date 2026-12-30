@@ -945,6 +945,7 @@ class AoCContext(CommonContext):
                     self._dialogue_tick()
                 except Exception as e:  # never let this fun feature drop the game connection
                     logger.debug("dialogue shuffle: %s", e)
+            self._loading_waits_tick()
             mod = self.live.rune_mod_active()
             if mod:  # the patched game reads only the client's rune flags: write them for every seed
                 if self._rune_mod_noted is not True:
@@ -1724,6 +1725,23 @@ class AoCContext(CommonContext):
         """The connected game is the PC port: the FPS options (/fps, /fps_cutscenes, frame_rate) don't apply there."""
         return getattr(getattr(self, "live", None), "host", None) == "Native"
 
+    def _loading_waits_tick(self) -> None:
+        """Note in the log when the game mod's loading fix had something to do (rune_mod.EMULATOR_PATCH_FILE), so a report
+        about a mission that never loads shows whether it was this cause."""
+        try:
+            now = self.live.loading_waits()
+        except Exception as e:  # (only a note: it must never stop the client)
+            logger.debug("loading waits: %s", e)
+            return
+        old, self._loading_waits = getattr(self, "_loading_waits", None), now
+        if not now or not old or now == old:
+            return
+        if now[1] > old[1]:
+            logger.warning("The game gave up loading %d texture(s): if the mission doesn't start, close and restart the "
+                           "game, and please report it with this log.", now[1] - old[1])
+        elif now[0] > old[0]:
+            probe_logger.info("Loading: a texture waited %d time(s) for memory and was loaded.", now[0] - old[0])
+
     def _check_port_mod(self) -> None:
         """Once per game start: tell the player when the PC port was built with another game mod than this client's."""
         if not self.on_native_port():
@@ -2320,10 +2338,12 @@ class AoCContext(CommonContext):
                 logger.info("Enemy and ally randomizer: Expansion Pass not detected, so only base-game enemy types are used.")
         return self._enemies_dlc
 
+    _types_noted = False  # (told once that big missions reuse enemy types)
+
     def _enemies_tick(self) -> None:
         """On the world map, keep the game mod's enemy table set for the mission under the cursor (it is read while the
         mission loads), or empty with the randomizer off. At most once a second; writes only when it changes."""
-        from .enemies import TABLE_SIZE, table
+        from .enemies import MAX_TYPES, NO_LIMIT, TABLE_SIZE, table
         now = time.monotonic()
         if now < self._enemies_at:
             return
@@ -2337,10 +2357,18 @@ class AoCContext(CommonContext):
             selection = self.live.map_selection()
             if not selection or selection[1] not in (2, 3) or not self.session:
                 return  # (not on a mission: keep what is there)
-            want = table(selection[0], mode, f"{self.room_seed or self.seed_name or ''}:{self.slot}", allies,
-                         getattr(self.session, "keep_final_boss", True),
-                         getattr(self.session, "keep_lab_guardian", True), self.enemies_dlc(),
-                         getattr(self.session, "mix_enemy_tiers", False))
+            args = (selection[0], mode, f"{self.room_seed or self.seed_name or ''}:{self.slot}", allies,
+                    getattr(self.session, "keep_final_boss", True),
+                    getattr(self.session, "keep_lab_guardian", True), self.enemies_dlc(),
+                    getattr(self.session, "mix_enemy_tiers", False))
+            limit = NO_LIMIT if self.live.big_texture_memory() else MAX_TYPES
+            want = table(*args, limit)
+            if limit == MAX_TYPES and not self._types_noted and getattr(self.live, "host", None) != "Native" \
+                    and want != table(*args, NO_LIMIT):
+                self._types_noted = True
+                logger.info("Enemy and ally randomizer: big missions reuse some enemy types so that they can load. For every "
+                            "random type, set the emulator's memory (DRAM) for the game to 8 GB and restart the game "
+                            "(setup guide, \"Emulator settings\"). Not with 16 GB or less in your PC.")
         if want != self._enemies_written or self.live.enemy_table(len(want)) != want:
             if self.live.write_enemy_table(want):
                 self._enemies_written = want
@@ -2506,7 +2534,7 @@ class AoCContext(CommonContext):
                                "loaded (pick Continue); (2) the port was rebuilt after the last client update.")
             else:
                 logger.warning("An emulator is running Age of Calamity but the client can't read the game. Check: (1) "
-                               "Ryujinx: Options > Settings > System > Memory Manager Mode = Software (then restart the "
+                               "Ryujinx: Options > Settings > CPU > Memory Manager Mode = Software (then restart the "
                                "game); Eden: CPU accuracy Unsafe or Auto; (2) the game is version 1.4.1 (the window "
                                "title shows it); (3) a save is loaded (pick Continue). Tested on Ryujinx 1.3.3 and "
                                "Eden 0.2.1.")

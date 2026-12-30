@@ -70,7 +70,7 @@ class ExportModTests(unittest.TestCase):
             path = rune_mod.export(dest)
             self.assertEqual(path, os.path.join(dest, rune_mod.MOD_NAME, "exefs", rune_mod.BUILD_ID + ".ips"))
             with open(path, "rb") as f:
-                self.assertEqual(f.read(), rune_mod.patch_bytes())
+                self.assertEqual(f.read(), rune_mod.emulator_patch_bytes())
             with open(os.path.join(dest, "HOW TO INSTALL.txt"), encoding="utf-8") as f:
                 text = f.read()
             self.assertIn(rune_mod.BUILD_ID + ".ips", text)

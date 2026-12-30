@@ -18,12 +18,7 @@ No emulator, keys, firmware or game files are provided or linked here.
 
 1. **Install the apworld:** double-click `hyrule_warriors_aoc.apworld`, or copy it into Archipelago's
    `custom_worlds` folder (usually `C:\ProgramData\Archipelago\custom_worlds`). Restart the Archipelago Launcher.
-2. **Emulator setting:**
-   - **Ryujinx:** Options > Settings > System > **Memory Manager Mode: Software**. Save, and restart the game if it
-     was running. The client can't see the game without this.
-   - **Eden (recommended: actively updated, and the faster of the two):** set **CPU accuracy to Unsafe** (Emulation >
-     Configure > CPU) for about 10% more frames in battle, or leave it on Auto. Not Accurate or Paranoid: the client
-     needs Eden's fast memory mapping, which those turn off.
+2. **Set up your emulator:** see "Emulator settings" below.
 3. **The game mod installs itself:** the client puts the "AoC Archipelago" mod into Eden and Ryujinx whenever no
    emulator is running (start the client before the game). It shows in the game's Add-Ons list; leave it on. It makes
    shuffled runes work and holds the optional frame-rate support. Remove any other 60 FPS cheat or mod for the game:
@@ -34,6 +29,33 @@ No emulator, keys, firmware or game files are provided or linked here.
 
 **Open only one emulator at a time.** With Ryujinx and Eden both open, the client leaves the game and your saves
 alone until one is closed.
+
+## Emulator settings
+
+Change these while no game is running, then start the game.
+
+**Eden** (recommended: actively updated, and the faster of the two): Emulation > Configure
+
+| Where | Setting | Value | |
+|---|---|---|---|
+| CPU | Accuracy | **Unsafe** or Auto | **Needed.** Unsafe gives about 10% more frames in battle. With Accurate or Paranoid the client can't read the game. |
+| System, under Core | Memory Layout | **8GB DRAM** | Only for `randomized` enemies or allies, see below. |
+
+**Ryujinx**: Options > Settings
+
+| Where | Setting | Value | |
+|---|---|---|---|
+| CPU | Memory Manager Mode | **Software** | **Needed.** The client can't read the game without it. |
+| System, under Hacks | DRAM Size | **8GiB** | Only for `randomized` enemies or allies, see below. |
+
+Eden can also have settings for one game (right-click the game > Properties); they win over the ones above.
+
+**When do I need the 8 GB setting?** Only if your seed has `enemy_randomizer` or `ally_randomizer` on `randomized` and you want every
+random enemy type in the big missions. Those load many more kinds of enemies than the normal game, and with the normal 4 GB they don't
+all fit. The game mod uses the extra memory by itself.
+- Without it everything still works: the client lets big missions, such as All Hyrule, United, reuse some types. Its log says so.
+- The emulator then takes more of your PC's memory. With 16 GB or less in your PC, stay on 4 GB.
+- With `shuffled` or `vanilla` enemies and allies you don't need it.
 
 ## Playing on the PC port
 

@@ -21,8 +21,8 @@ def records(data: bytes):
 
 class GameModTests(unittest.TestCase):
     def setUp(self) -> None:
-        from ..client.rune_mod import patch_bytes
-        self.records = records(patch_bytes())
+        from ..client.rune_mod import emulator_patch_bytes
+        self.records = records(emulator_patch_bytes())
 
     def test_nothing_in_the_padding_after_the_text_segment(self) -> None:
         for at, data in self.records:
@@ -115,3 +115,23 @@ class FrameRateFixTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LoadingFixTests(unittest.TestCase):
+    """The emulator-only part (2026-12-30): missions that never left the loading screen."""
+
+    def test_only_in_the_emulator_patch_and_no_record_overlaps(self) -> None:
+        from ..client import rune_mod
+        base, both = records(rune_mod.patch_bytes()), records(rune_mod.emulator_patch_bytes())
+        self.assertEqual(both[:len(base)], base)
+        for site in (0x17D2AF8, 0x17CAFE8, 0x17CD104, 0xFEF028, 0xFEF394, 0x8AD9AC, 0x8AF328):
+            # (the PC port's build checks that these are the game's own)
+            self.assertNotIn(site, [at for at, _ in base], hex(site))
+            self.assertIn(site, [at for at, _ in both], hex(site))
+        used = [at + i for at, d in both for i in range(len(d))]
+        self.assertEqual(len(used), len(set(used)))
+
+    def test_the_counters_are_outside_the_ports_slots(self) -> None:
+        from ..client.rune_mod import LOAD_WAITS
+        self.assertGreaterEqual(LOAD_WAITS, 0x277BF10)  # (port: stamp up to 0x277BF00, two sizes after it)
+        self.assertLessEqual(LOAD_WAITS + 8, 0x277C000)

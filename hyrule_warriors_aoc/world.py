@@ -49,7 +49,7 @@ from .options import (
 )
 
 CHAINED_MISSIONS = ("Calamity Strikes", "Water and Fire", "Air and Lightning")  # never the first mission
-WORLD_VERSION = "0.9.105"  # (in slot data; keep equal to archipelago.json: test_logic_match checks it)
+WORLD_VERSION = "0.9.106"  # (in slot data; keep equal to archipelago.json: test_logic_match checks it)
 
 # side_unlocks random: side content open from the start (at least this many challenges and quests each, when there
 # are that many) and how many more open after each completion.

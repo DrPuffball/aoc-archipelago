@@ -25,6 +25,7 @@ You need your own legally dumped copy of the game. No game files, keys, firmware
 ## Documents
 
 - [SETUP_GUIDE.md](SETUP_GUIDE.md): from nothing to playing, on an emulator or the PC port
+- [Emulator settings](SETUP_GUIDE.md#emulator-settings): what to set in Eden and Ryujinx
 - [README.txt](README.txt): the full manual: options, playing, how the randomizer works, known limits
 - [TROUBLESHOOTING.md](TROUBLESHOOTING.md): common problems and how to report one
 - [All options and rules in detail](hyrule_warriors_aoc/docs/en_Hyrule%20Warriors%20Age%20of%20Calamity.md)
