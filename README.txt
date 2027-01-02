@@ -144,7 +144,7 @@ The client window's Options tab has a button or switch for every command, groupe
 display, your progress, saves, troubleshooting); hover one to see what it does. The Tracker tab shows mission cards with progress bars (found / in logic /
 out of logic), an item grid of what you have, and each mission's Korok seeds and treasure chests drawn where they are. Typed commands work too: /todo (goal
 progress, what to play), /inventory, /gathered, /check_hook, /deliver, /saves, /sync_saves, /emulator_folder, /export_mod,
-/starter_save, /goal_banner, /deathlink (on/off any time), /popups, /notice_speaker, /map_rewards, /dialogue, /enemies,
+/starter_save, /goal_banner, /deathlink (on/off any time), /popups, /notice_speaker, /map_rewards, /check_panel, /dialogue, /enemies,
 /no_dlc, /research, /fps (frame-rate mode), /fps_cutscenes (pause menu), /accept_save. Full details: SETUP_GUIDE.md.
 
 Save safety: if the first read after connecting shows many clears the server has never seen, or would finish your

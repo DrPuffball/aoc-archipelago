@@ -235,6 +235,20 @@ class AoCCommandProcessor(ClientCommandProcessor):
             self.ctx._rewards_at = 0.0
         self.output("Real rewards in map descriptions: " + ("on" if self.ctx.map_rewards_on() else "off"))
 
+    def _cmd_check_panel(self, state: str = "") -> None:
+        """The panel over the game window that lists what the checks under the world map's cursor hold (missions,
+        quests and lab nodes). "/check_panel on" or "/check_panel off" (remembered on this PC). Off unless you turn it
+        on: the game's own descriptions show it for missions and quests (/map_rewards)."""
+        from .settings import load_settings, save_setting
+        state = state.lower()
+        if state in ("on", "off"):
+            save_setting("check_panel", state == "on")
+            self.ctx.check_panel_pref = load_settings().get("check_panel")
+            self.ctx._selection = None
+            if not self.ctx.check_panel_on():
+                self.ctx.overlay.set_status(None)
+        self.output("Check panel over the map: " + ("on" if self.ctx.check_panel_on() else "off"))
+
     def _cmd_popups(self, state: str = "") -> None:
         """Where item notices (received, sent, hints) show: "/popups in_game" (the game's own pop-ups: the character
         pop-up in missions, the map's message window on the world map), "/popups overlay" (over the emulator window)
@@ -517,6 +531,7 @@ class AoCContext(CommonContext):
         self.speaker_pref: str = speaker if speaker in NOTICE_SPEAKERS else "random"  # (an old "last": random)
         self._map_notice_restore_at = 0.0  # when to put back the text rows a map notice borrowed
         self.map_rewards_pref: bool | None = load_settings().get("map_rewards")  # /map_rewards; None = on
+        self.check_panel_pref: bool | None = load_settings().get("check_panel")  # /check_panel; None = off
         self._rewards_at = 0.0
         self._rewards_written: dict[int, bytes] = {}  # string address -> what the client wrote there
         self._rewards_original: dict[int, bytes] = {}  # string address -> the game's own description
@@ -2462,11 +2477,17 @@ class AoCContext(CommonContext):
         on_map = self.banner_on() and not in_battle
         self.overlay.set_banner(self.session.goal_banner_text() if on_map else None)
 
+    def check_panel_on(self) -> bool:
+        """Off by default since the game's own descriptions say what checks hold (user, 2027-01-01)."""
+        return self.check_panel_pref is True
+
     def _show_selection(self) -> None:
         """The cursor panel: while the world-map cursor is on a mission, challenge or quest, the overlay's bottom-right
         panel lists what its checks hold, one per line (from a free scout of this slot's locations at connect; no hint
         points), cycling SELECTION_PAGE at a time when there are more. It goes away when the cursor leaves it or a
-        mission is running."""
+        mission is running. Only with /check_panel on."""
+        if not self.check_panel_on():
+            return
         sel = None if self.live._battle_character() else self.live.map_selection()
         now = time.monotonic()
         lab_node = None

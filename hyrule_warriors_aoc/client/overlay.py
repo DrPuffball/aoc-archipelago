@@ -25,7 +25,7 @@ STATUS_BACKGROUND = "#1d2a1f"
 BANNER_MARGIN_Y = 40  # the goal banner: top centre, just under the emulator's menu bar
 BANNER_BACKGROUND = "#20182a"
 BACKGROUND, FOREGROUND = "#141820", "#f2e6c4"
-_pids: list = [0.0, set()]  # (when read, Ryujinx process ids)
+_pids: list = [0.0, set(), set()]  # (when read, process ids of every emulator and the port, of the port alone)
 
 
 class Overlay:
@@ -191,11 +191,11 @@ def _click_through(root) -> None:
 
 
 def _ryujinx_rect() -> tuple[int, int, int, int] | None:
-    """Screen rectangle (left, top, right, bottom) of the emulator window (Ryujinx or Eden) when it is the active
-    window, else None."""
+    """Screen rectangle (left, top, right, bottom) of the emulator window (Ryujinx or Eden) or the PC port's game
+    window when it is the active window, else None."""
     import ctypes
     from ctypes import wintypes
-    from .ryujinx import ryujinx_pids
+    from .ryujinx import emulator_processes, ryujinx_pids
 
     user32 = ctypes.windll.user32
     hwnd = user32.GetForegroundWindow()
@@ -205,10 +205,53 @@ def _ryujinx_rect() -> tuple[int, int, int, int] | None:
     user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
     now = time.monotonic()
     if now - _pids[0] > 5:  # the process list is re-read every few seconds, not every frame
-        _pids[:] = [now, set(ryujinx_pids())]
+        _pids[:] = [now, set(ryujinx_pids()), {p for p, name in emulator_processes() if name == "Native"}]
     if pid.value not in _pids[1] or user32.IsIconic(hwnd):
+        return None
+    if pid.value in _pids[2] and not (_port_game_window(hwnd) and _nothing_over(hwnd, pid.value)):
         return None
     rect = wintypes.RECT()
     if not user32.GetWindowRect(hwnd, ctypes.byref(rect)) or rect.right - rect.left < 320:
         return None
     return rect.left, rect.top, rect.right, rect.bottom
+
+
+PORT_WINDOW_CLASS = "SDL_app"
+PORT_TITLE = "Hyrule Warriors: Age of Calamity"  # "... |  60 FPS"; a guest's view of an online game has another title
+
+
+def _port_game_window(hwnd: int) -> bool:
+    """The PC port's own windows (online room, join, connect, keys, updates, mods) belong to the game's process too,
+    and some have no owner window; only the window the game is drawn in counts (user, 2027-01-01)."""
+    import ctypes
+    user32 = ctypes.windll.user32
+    name, title = ctypes.create_unicode_buffer(64), ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(hwnd, name, 64)
+    user32.GetWindowTextW(hwnd, title, 256)
+    return name.value == PORT_WINDOW_CLASS and title.value.startswith(PORT_TITLE) and not user32.GetWindow(hwnd, 4)
+
+
+def _nothing_over(game: int, game_pid: int) -> bool:
+    """No other window of the port lies over the game window: the overlays are always on top, so they would cover
+    it even while the game window is the active one."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    area, rect, both, pid = wintypes.RECT(), wintypes.RECT(), wintypes.RECT(), wintypes.DWORD()
+    user32.GetWindowRect(game, ctypes.byref(area))
+    clear = [True]
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(hwnd, _):  # from the front to the back
+        if hwnd == game:
+            return False
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value == game_pid and user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd) \
+                and user32.GetWindowRect(hwnd, ctypes.byref(rect)) \
+                and user32.IntersectRect(ctypes.byref(both), ctypes.byref(area), ctypes.byref(rect)):
+            clear[0] = False
+            return False
+        return True
+
+    user32.EnumWindows(visit, 0)
+    return clear[0]

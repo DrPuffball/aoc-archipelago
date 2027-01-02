@@ -206,8 +206,8 @@ closed. With it, the game shows exactly the runes the client gives. Start the cl
   story missions' descriptions with their rewards can be read before playing them.
 - Quest, challenge and story mission descriptions in the game show what their checks really hold ("Reward: JB's
   Flippers", or "Rewards:" with one per line; "?" until the server has said, "All checks done", "No check in this
-  seed"), the same as the client's map-cursor panel. `/map_rewards off` (or the Options tab) puts the game's own
-  descriptions back.
+  seed"). `/map_rewards off` (or the Options tab) puts the game's own descriptions back. `/check_panel on` also
+  lists the checks in a box over the map, for Royal Ancient Lab nodes too (off by default).
 - `shuffle_dialogue` (off by default, just for fun): the character lines that pop up during missions are shuffled, so
   everyone says someone else's lines. Objectives and mission notices stay as they are, and voices aren't changed.
   `/dialogue on|off|seed` or the Options tab change it for your own game at any time.

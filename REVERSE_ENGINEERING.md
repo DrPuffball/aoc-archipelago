@@ -162,6 +162,13 @@ XP per level and hearts per level come from the game's own table (LinkData2 `007
   process instead). A script that died with a watch set left the game halted with a half-closed menu (UI broken
   until restart) - always clear watches in a finally.
 
+### Which side a mission panel opens on [read on the PC port, 2026-12-31; not checked on an emulator, no mod for it]
+- Text 0xBF58E0 (markers, u8 *left) picks the side of the world map's mission panel: left if the marker's map x is 2150 or more
+  (parameter table 6, +0x250), else right.
+- While exactly one mission has state 3 (cleared) it skips that rule (0xBF5A14, cmp w9, #1) and uses one side for every marker:
+  left when the byte at main+0x2783785 is 0. In the normal game no mission at the west edge is open then; with shuffled unlocks
+  one can be (Tabantha Frontier), and its panel is half outside the picture until a second mission is cleared.
+
 ### World-map scroll speed [confirmed on Eden, 2026-11-19]
 - The world map scrolls under a fixed centre cursor. Text 0xce7254..0xce72b4 (the map update): new = old + stick
   (ints at [x19+0xb4], [x19+0xb8]) * speed (float param at +0x1e0 of the map parameter table), once per drawn frame,

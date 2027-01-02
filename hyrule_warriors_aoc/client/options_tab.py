@@ -39,6 +39,7 @@ CHOICE_ROWS = (
     ("Display", "popups", "Item notices", NOTICE_CHOICES, "popups"),
     ("Display", "notice_speaker", "Notices said by", SPEAKER_CHOICES, "notice_speaker"),
     ("Display", "map_rewards", "Real rewards on the map", POPUP_CHOICES, "map_rewards"),
+    ("Display", "check_panel", "Check panel over the map", POPUP_CHOICES, "check_panel"),
     ("Multiworld", "deathlink", "DeathLink", DEATHLINK_CHOICES, "deathlink"),
     ("Troubleshooting", "research", "Game research", RESEARCH_CHOICES, "research"),
 )
@@ -95,6 +96,10 @@ CHOICE_HELP = {
     "map_rewards": {"on": "Real rewards on the map: quest and challenge descriptions start with what their check "
                            "holds (whose item it is, too).",
                     "off": "Map descriptions as in the game."},
+    "check_panel": {"on": "Check panel: a box over the game window lists what the mission, quest or lab node under the "
+                          "world map's cursor holds.",
+                    "off": "Check panel: hidden (the default). The game's own descriptions show what missions and "
+                           "quests hold; lab nodes only show it here."},
     "popups": {"seed": "Item notices: wherever your YAML's item_notices says (in the game unless set to overlay).",
                "in_game": "Item notices in the game: items you receive or send (and hints) show in the character "
                           "pop-up in missions and in the map's own message window on the world map (A closes it).",
@@ -206,6 +211,7 @@ def option_state(ctx: Any) -> dict[str, Any]:
         "popups": getattr(ctx, "popups_pref", None) or getattr(session, "item_notices", None) or "in_game",
         "notice_speaker": getattr(ctx, "speaker_pref", None) or "random",
         "map_rewards": "off" if getattr(ctx, "map_rewards_pref", None) is False else "on",
+        "check_panel": "on" if getattr(ctx, "check_panel_pref", None) is True else "off",
         "dialogue": "on" if _dialogue_active(ctx) else "off",
         "enemies": getattr(ctx, "enemies_pref", None) or ("vanilla", "shuffled", "randomized")[
             min(2, max(0, int(getattr(session, "enemy_randomizer", 0) or 0)))],

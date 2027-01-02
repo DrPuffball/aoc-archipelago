@@ -62,6 +62,33 @@ class OptionsTabTests(unittest.TestCase):
         self.assertIn("PC port ignores", help_for("/fps 60"))
         self.assertIn("PC port ignores", help_for("/fps_cutscenes on"))
 
+    def test_check_panel_is_off_until_turned_on(self) -> None:  # (user, 2027-01-01)
+        from ..client.ap_client import AoCContext
+        from ..client.options_tab import help_for, option_state
+        from ..client.settings import load_settings
+        ctx, proc, out, _ = self.make()
+        shown = []
+        ctx.check_panel_pref, ctx._selection, ctx._selection_pages = load_settings().get("check_panel"), None, []
+        ctx.overlay.set_status = shown.append
+        ctx.live = SimpleNamespace(host="Eden", _battle_character=lambda: None, map_selection=lambda: (7, 2))
+        ctx.session.ids, ctx.session.selection_checks = {"lab": {}}, lambda *a: ("A Mission", [])
+        ctx.checked_locations, ctx.locations_checked = set(), set()
+        ctx.check_panel_on = types.MethodType(AoCContext.check_panel_on, ctx)
+        self.assertEqual(option_state(ctx)["check_panel"], "off")
+        AoCContext._show_selection(ctx)
+        self.assertEqual(shown, [])
+        proc._cmd_check_panel("on")
+        self.assertTrue(load_settings()["check_panel"])
+        self.assertEqual(option_state(ctx)["check_panel"], "on")
+        AoCContext._show_selection(ctx)
+        self.assertEqual(shown, ["A Mission\nno check in this seed"])
+        proc._cmd_check_panel("off")
+        self.assertIsNone(shown[-1])  # gone at once
+        AoCContext._show_selection(ctx)
+        self.assertEqual(len(shown), 2)
+        self.assertTrue(ctx.banner_on())  # the goal banner stays on by default
+        self.assertIn("lab nodes", help_for("/check_panel off"))
+
     def test_every_command_exists(self) -> None:
         from ..client.ap_client import AoCCommandProcessor
         from ..client.options_tab import all_commands

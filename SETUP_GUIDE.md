@@ -130,7 +130,8 @@ most people change:
    - Heroes, upgrades, quest rewards, runes, weapons, rupees, materials and XP you receive appear in game.
    - The world map only lets you start what your seed has opened, and new challenges and quests open as you go. The
      map redraws by itself when something opens (while you're on its Map tab).
-   - Short notices appear in the corner of the emulator window, including what a highlighted mission or quest holds.
+   - The map's own mission and quest descriptions say what their checks hold, and your goal progress is at the top of the
+     game window on the world map. `/check_panel on` also lists the checks in a box over the map (lab nodes too).
    - When other players release or collect, quests whose checks are already gone are completed for you. Their
      reward is given too where the client knows it; otherwise they stay open so you can still earn it.
 
@@ -174,7 +175,8 @@ whenever you like (`seed` = your YAML's `death_link`) ·
 `/research on|off` game research for testers: records what the game did with each change, on your PC only ·
 `/enemies` what the seed does with enemies and allies · `/no_dlc` you don't have the Expansion Pass: takes it out of the goal and
 sends its checks (can't be undone) · `/export_mod` save the game mod to install it by hand · `/popups`, `/notice_speaker`,
-`/map_rewards`, `/dialogue` what the game's own pop-ups and descriptions show · `/fps_cutscenes on|off` the higher frame rate in the
+`/map_rewards`, `/dialogue` what the game's own pop-ups and descriptions show · `/check_panel on|off` a box over the map
+with what the highlighted mission, quest or lab node holds (off by default) · `/fps_cutscenes on|off` the higher frame rate in the
 pause menu too · `/fps 60|120|unlimited|off|seed` the frame-rate mode (experimental; `seed` goes back to your YAML's choice) ·
 `/accept_save` send the clears of a save the client held back (it holds them when a save looks like it belongs to
 another seed, for example many clears the server has never seen; only accept if the save really is this seed's).
